@@ -6,7 +6,8 @@ import Dashboard from './pages/Dashboard';
 import Quarantine from './pages/Quarantine';
 import DamMonitor from './pages/DamMonitor';
 import Databases from './pages/Databases';
-import AdminPanel from './pages/AdminPanel';
+import AdminUsers from './pages/AdminUsers';
+import AdminDBs from './pages/AdminDBs';
 
 function ProtectedRoute({ children, reqRole }: { children: JSX.Element, reqRole?: string }) {
     const { token, role } = useAuth();
@@ -15,17 +16,26 @@ function ProtectedRoute({ children, reqRole }: { children: JSX.Element, reqRole?
     return children;
 }
 
+function DefaultRoute() {
+    const { role } = useAuth();
+    if (role === 'ADMIN_DBA' || role === 'ROLE_ADMIN_DBA') {
+        return <Navigate to="/admin/users" />;
+    }
+    return <Dashboard />;
+}
+
 function App() {
   return (
     <Router>
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/" element={<ProtectedRoute><Layout /></ProtectedRoute>}>
-          <Route index element={<Dashboard />} />
+          <Route index element={<DefaultRoute />} />
           <Route path="databases" element={<Databases />} />
           <Route path="quarantine" element={<Quarantine />} />
           <Route path="dam" element={<DamMonitor />} />
-          <Route path="admin" element={<ProtectedRoute reqRole="ADMIN_DBA"><AdminPanel /></ProtectedRoute>} />
+          <Route path="admin/users" element={<ProtectedRoute reqRole="ADMIN_DBA"><AdminUsers /></ProtectedRoute>} />
+          <Route path="admin/dbs" element={<ProtectedRoute reqRole="ADMIN_DBA"><AdminDBs /></ProtectedRoute>} />
         </Route>
       </Routes>
     </Router>

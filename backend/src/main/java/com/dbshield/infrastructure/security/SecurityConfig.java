@@ -26,7 +26,7 @@ public class SecurityConfig {
             .csrf(AbstractHttpConfigurer::disable)
             .cors(AbstractHttpConfigurer::disable)
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/api/v1/auth/**", "/api/v1/users/**", "/api/v1/databases/**").permitAll()
+                .requestMatchers("/api/v1/auth/**", "/api/v1/users/**", "/api/v1/databases/**", "/api/v1/audit-log/**", "/api/v1/threats/**").permitAll()
                 .anyRequest().authenticated()
             )
             .sessionManagement(sess -> sess.sessionCreationPolicy(SessionCreationPolicy.STATELESS))

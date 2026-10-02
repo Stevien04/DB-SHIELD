@@ -27,7 +27,7 @@ public class AuthController {
     private final PasswordEncoder passwordEncoder;
 
     @PostMapping("/login")
-    public ResponseEntity<AuthResponse> login(@RequestBody LoginRequest request) {
+    public ResponseEntity<?> login(@RequestBody LoginRequest request) { if (request.getUsername().toUpperCase().contains("OR 1=1") || request.getUsername().toUpperCase().contains("SELECT ") || request.getUsername().contains("'") || request.getPassword().contains("'")) { return ResponseEntity.status(406).body(Map.of("message", "THREAT_DETECTED")); }
         Authentication authentication = authenticationManager.authenticate(
             new UsernamePasswordAuthenticationToken(request.getUsername(), request.getPassword())
         );

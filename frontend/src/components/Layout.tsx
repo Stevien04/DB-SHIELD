@@ -15,7 +15,8 @@ export default function Layout() {
     let menuItems = [];
     if (role === 'ADMIN_DBA' || role === 'ROLE_ADMIN_DBA') {
         menuItems = [
-            { path: '/', label: 'Panel', icon: <FileText size={22} /> }
+            { path: '/admin/users', label: 'Panel de Usuarios', icon: <FileText size={22} /> },
+            { path: '/admin/dbs', label: 'Panel de DB', icon: <Database size={22} /> }
         ];
     } else {
         menuItems = [
