@@ -1,19 +1,23 @@
 // @ts-nocheck
 import { useState, useEffect } from 'react';
 import api from '../services/api';
-import { Search, Users, Database, ShieldAlert, Activity, Eye, X, Cpu, HardDrive, Zap, Server, Settings, Lock, Unlock, Ban } from 'lucide-react';
+import { Search, Users, Users, Database, ShieldAlert, Activity, Eye, X, Cpu, HardDrive, Zap, Server, Settings, Lock, Unlock, Ban } from 'lucide-react';
 
 interface User {
     id: number;
     username: string;
     role: string;
     isActive: boolean;
+    banReason?: string;
+    bannedAt?: string;
 }
 
 interface UserDbStats {
     id: number;
     role: string;
     isActive: boolean;
+    banReason?: string;
+    bannedAt?: string;
     email: string;
     fullName?: string;
     country?: string;
@@ -46,6 +50,7 @@ export default function AdminUsers() {
     const [formErrors, setFormErrors] = useState<Record<string, string>>({});
     const [popupMessage, setPopupMessage] = useState<{title: string, message: string, type: 'success' | 'error'} | null>(null);
     const [auditLogs, setAuditLogs] = useState<any[]>([]);
+    const [banModal, setBanModal] = useState<{ visible: boolean, user: UserDbStats | null, reason: string }>({ visible: false, user: null, reason: '' });
 
     // Estados para control de recursos por BD
     const [limitingDb, setLimitingDb] = useState<any | null>(null);
@@ -149,9 +154,24 @@ export default function AdminUsers() {
     };
 
     const toggleBan = async (user: UserDbStats) => {
+        if (user.isActive) {
+            setBanModal({ visible: true, user, reason: '' });
+            return;
+        }
         try {
-            await api.put(`/users/${user.id}`, { role: user.role, active: !user.isActive });
-            setStats(prev => prev.map(s => s.id === user.id ? { ...s, isActive: !user.isActive } : s));
+            await api.put(`/users/${user.id}`, { role: user.role, active: true });
+            setStats(prev => prev.map(s => s.id === user.id ? { ...s, isActive: true, banReason: undefined, bannedAt: undefined } : s));
+        } catch(e) {
+            console.error("Error toggling ban", e);
+        }
+    };
+
+    const confirmBan = async () => {
+        if (!banModal.user) return;
+        try {
+            await api.put(`/users/${banModal.user.id}`, { role: banModal.user.role, active: false, banReason: banModal.reason });
+            setStats(prev => prev.map(s => s.id === banModal.user.id ? { ...s, isActive: false, banReason: banModal.reason, bannedAt: new Date().toISOString() } : s));
+            setBanModal({ visible: false, user: null, reason: '' });
         } catch(e) {
             console.error("Error toggling ban", e);
         }
@@ -216,6 +236,10 @@ export default function AdminUsers() {
         s.email.toLowerCase().includes(searchTerm.toLowerCase())
     );
 
+    const totalUsers = stats.length;
+    const onlineUsers = 1; // Solo el admin actual esta en linea
+    const bannedUsers = stats.filter(s => !s.isActive).length;
+
     const totalDbs = stats.reduce((acc, curr) => acc + curr.dbCount, 0);
     
     // Calcular estadísticas globales reales del sistema sumando todos los usuarios
@@ -243,6 +267,37 @@ export default function AdminUsers() {
 
             <div style={{ padding: '3rem', flex: 1 }}>
                 
+                                {/* Cards Section */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1.5rem', marginBottom: '2rem' }}>
+                    <div style={{ background: 'white', padding: '1.5rem', borderRadius: '12px', boxShadow: '0 2px 4px rgba(0,0,0,0.05)', display: 'flex', alignItems: 'center', gap: '15px' }}>
+                        <div style={{ background: '#eff6ff', padding: '12px', borderRadius: '12px', color: '#3b82f6' }}>
+                            <Users size={24} />
+                        </div>
+                        <div>
+                            <p style={{ margin: 0, color: '#64748b', fontSize: '0.85rem', fontWeight: 'bold' }}>Usuarios Registrados</p>
+                            <h3 style={{ margin: 0, color: '#0f172a', fontSize: '1.5rem' }}>{totalUsers}</h3>
+                        </div>
+                    </div>
+                    <div style={{ background: 'white', padding: '1.5rem', borderRadius: '12px', boxShadow: '0 2px 4px rgba(0,0,0,0.05)', display: 'flex', alignItems: 'center', gap: '15px' }}>
+                        <div style={{ background: '#ecfdf5', padding: '12px', borderRadius: '12px', color: '#10b981' }}>
+                            <Activity size={24} />
+                        </div>
+                        <div>
+                            <p style={{ margin: 0, color: '#64748b', fontSize: '0.85rem', fontWeight: 'bold' }}>Usuarios en Línea</p>
+                            <h3 style={{ margin: 0, color: '#0f172a', fontSize: '1.5rem' }}>{onlineUsers}</h3>
+                        </div>
+                    </div>
+                    <div style={{ background: 'white', padding: '1.5rem', borderRadius: '12px', boxShadow: '0 2px 4px rgba(0,0,0,0.05)', display: 'flex', alignItems: 'center', gap: '15px' }}>
+                        <div style={{ background: '#fef2f2', padding: '12px', borderRadius: '12px', color: '#ef4444' }}>
+                            <Ban size={24} />
+                        </div>
+                        <div>
+                            <p style={{ margin: 0, color: '#64748b', fontSize: '0.85rem', fontWeight: 'bold' }}>Usuarios Baneados</p>
+                            <h3 style={{ margin: 0, color: '#0f172a', fontSize: '1.5rem' }}>{bannedUsers}</h3>
+                        </div>
+                    </div>
+                </div>
+
                 {/* Filtro y Tabla */}
                 <div style={{ background: 'white', borderRadius: '12px', padding: '2rem', boxShadow: '0 4px 6px rgba(0,0,0,0.05)' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
@@ -263,9 +318,9 @@ export default function AdminUsers() {
                         <thead style={{ background: '#f8fafc', color: '#475569', textAlign: 'left', fontSize: '0.9rem' }}>
                             <tr>
                                 <th style={{ padding: '1rem', borderBottom: '2px solid #e2e8f0' }}>Correo del Usuario</th>
-                                
-                                
-                                <th style={{ padding: '1rem', borderBottom: '2px solid #e2e8f0', textAlign: 'center' }}>Acciones</th>
+                                  <th style={{ padding: '1rem', borderBottom: '2px solid #e2e8f0' }}>Rol</th>
+                                  <th style={{ padding: '1rem', borderBottom: '2px solid #e2e8f0', textAlign: 'center' }}>Uso de Red</th>
+                                  <th style={{ padding: '1rem', borderBottom: '2px solid #e2e8f0', textAlign: 'center' }}>Acciones</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -275,9 +330,17 @@ export default function AdminUsers() {
                                 <tr key={idx} style={{ transition: 'background 0.2s', opacity: isBanned ? 0.6 : 1 }} onMouseOver={(e) => e.currentTarget.style.backgroundColor = '#f1f5f9'} onMouseOut={(e) => e.currentTarget.style.backgroundColor = 'transparent'}>
                                     <td style={{ padding: '1.2rem 1rem', borderBottom: '1px solid #e2e8f0', fontWeight: 'bold', color: isBanned ? '#ef4444' : '#334155' }}>
                                         <span onClick={() => openEditModal(stat)} style={{ cursor: 'pointer', textDecoration: 'underline' }} title="Ver/Editar Detalles">{stat.email}</span>
-                                        <span style={{ marginLeft: '10px', background: '#3b82f6', color: 'white', padding: '2px 8px', borderRadius: '12px', fontSize: '0.75rem' }}>
-                                            {stat.role === 'ADMIN_DBA' ? 'Admin' : 'Cliente'} ✎
-                                        </span>
+                                      </td>
+                                      <td style={{ padding: '1.2rem 1rem', borderBottom: '1px solid #e2e8f0' }}>
+                                          <span style={{ background: stat.role === 'ADMIN_DBA' ? '#3b82f6' : '#8b5cf6', color: 'white', padding: '4px 10px', borderRadius: '12px', fontSize: '0.8rem', fontWeight: 'bold' }}>
+                                              {stat.role === 'ADMIN_DBA' ? 'Administrador' : 'Cliente'}
+                                          </span>
+                                          {isBanned && stat.banReason && (
+                                              <div style={{ marginTop: '8px', fontSize: '0.75rem', color: '#ef4444' }}>
+                                                  <strong>Motivo:</strong> {stat.banReason} <br/>
+                                                  <strong>Fecha:</strong> {stat.bannedAt ? new Date(stat.bannedAt).toLocaleString() : 'Reciente'}
+                                              </div>
+                                          )}
                                         {isBanned && <span style={{ marginLeft: '10px', background: '#ef4444', color: 'white', padding: '2px 8px', borderRadius: '12px', fontSize: '0.75rem' }}>Suspendido</span>}
                                     </td>
                                     
@@ -430,7 +493,30 @@ export default function AdminUsers() {
                     </div>
                 </div>
             )}
+            {banModal.visible && (
+                <div style={{ position: 'fixed', top: 0, left: 0, width: '100%', height: '100%', background: 'rgba(15, 23, 42, 0.7)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000, backdropFilter: 'blur(4px)' }}>
+                    <div style={{ background: 'white', padding: '2rem', borderRadius: '16px', width: '550px', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1)' }}>
+                        <h3 style={{ margin: '0 0 1rem 0', color: '#0f172a' }}>Motivo de Suspensión</h3>
+                        <p style={{ color: '#64748b', fontSize: '0.9rem', marginBottom: '1.5rem' }}>
+                            Ingrese el motivo por el cual suspenderá al usuario <strong>{banModal.user?.email}</strong>.
+                        </p>
+                        <textarea
+                            value={banModal.reason}
+                            onChange={e => setBanModal({ ...banModal, reason: e.target.value })}
+                            placeholder="Ej: Intentos reiterados de inyección SQL"
+                            style={{ width: '100%', boxSizing: 'border-box', padding: '12px', border: '1px solid #cbd5e1', borderRadius: '8px', outline: 'none', marginBottom: '1.5rem', minHeight: '100px', fontFamily: 'inherit' }}
+                        />
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+                            <button onClick={() => setBanModal({ visible: false, user: null, reason: '' })} style={{ padding: '8px 16px', borderRadius: '6px', border: '1px solid #cbd5e1', background: 'white', color: '#64748b', cursor: 'pointer', fontWeight: 'bold' }}>
+                                Cancelar
+                            </button>
+                            <button onClick={confirmBan} style={{ padding: '8px 16px', borderRadius: '6px', border: 'none', background: '#ef4444', color: 'white', cursor: 'pointer', fontWeight: 'bold' }}>
+                                Confirmar Baneo
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
-
     );
 }

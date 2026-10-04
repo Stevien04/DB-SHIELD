@@ -53,6 +53,13 @@ public class UserManageService implements UserManageUseCase {
             entity.setRole(user.getRole().name());
         }
         entity.setActive(user.isActive());
+        if (!user.isActive()) {
+            if (user.getBanReason() != null) entity.setBanReason(user.getBanReason());
+            if (entity.getBannedAt() == null) entity.setBannedAt(java.time.LocalDateTime.now());
+        } else {
+            entity.setBanReason(null);
+            entity.setBannedAt(null);
+        }
         if (user.getFullName() != null) entity.setFullName(user.getFullName());
         if (user.getCountry() != null) entity.setCountry(user.getCountry());
         if (user.getCity() != null) entity.setCity(user.getCity());
@@ -68,6 +75,8 @@ public class UserManageService implements UserManageUseCase {
             .country(entity.getCountry())
             .city(entity.getCity())
             .phone(entity.getPhone())
+            .banReason(entity.getBanReason())
+            .bannedAt(entity.getBannedAt())
             .build();
     }
 
@@ -92,6 +101,8 @@ public class UserManageService implements UserManageUseCase {
                 .country(e.getCountry())
                 .city(e.getCity())
                 .phone(e.getPhone())
+                .banReason(e.getBanReason())
+                .bannedAt(e.getBannedAt())
                 .build()
         ).collect(Collectors.toList());
     }

@@ -2,6 +2,7 @@
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
+import GoogleSignIn from '../components/GoogleSignIn';
 import { ShieldCheck, Eye, EyeOff, User, Lock, Mail, MapPin, Phone } from 'lucide-react';
 
 const locationData: Record<string, string[]> = {
@@ -235,6 +236,7 @@ export default function Login() {
                             </div>
                         </form>
                     )}
+                    <GoogleSignIn />
                 </div>
             </div>
         </div>

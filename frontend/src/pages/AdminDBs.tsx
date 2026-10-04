@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import api from '../services/api';
 import { Search, Users, Database, ShieldAlert, Activity, Eye, X, Cpu, HardDrive, Zap, Server, Settings, Lock, Unlock, Ban } from 'lucide-react';
 
@@ -45,6 +45,12 @@ export default function AdminDBs() {
 
     // Estados para funciones avanzadas de ciberseguridad
     const [panicMode, setPanicMode] = useState(false);
+    const [confirmLockdown, setConfirmLockdown] = useState(false);
+    const lockdownDialog = useRef<HTMLDialogElement>(null);
+    useEffect(() => {
+        if (confirmLockdown) lockdownDialog.current?.showModal();
+        else lockdownDialog.current?.close();
+    }, [confirmLockdown]);
     const [popupMessage, setPopupMessage] = useState<{title: string, message: string, type: 'success' | 'error'} | null>(null);
     
 
@@ -122,9 +128,7 @@ export default function AdminDBs() {
 
     const togglePanic = () => {
         if (!panicMode) {
-            if (window.confirm("🚨 ADVERTENCIA CRÍTICA: Estás a punto de activar el LOCKDOWN GLOBAL. \n\nEsto bloqueará todo el tráfico de red de las bases de datos de todos los inquilinos. ¿Confirmas esta acción?")) {
-                setPanicMode(true);
-            }
+            setConfirmLockdown(true);
         } else {
             setPanicMode(false);
         }
@@ -179,6 +183,21 @@ export default function AdminDBs() {
     return (
         <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100%', fontFamily: 'sans-serif', backgroundColor: panicMode ? '#fef2f2' : '#f8fafc', transition: 'background-color 0.5s' }}>
             {/* Header Admin */}
+            <style>{'dialog.lockdown-confirmation::backdrop { background: rgba(15,23,42,0.65); backdrop-filter: blur(4px); }'}</style>
+            <dialog ref={lockdownDialog} className="lockdown-confirmation" aria-labelledby="lockdown-title" aria-describedby="lockdown-description" onCancel={() => setConfirmLockdown(false)} style={{ border: 'none', borderRadius: '16px', padding: '2rem', width: 'calc(100% - 2rem)', maxWidth: '480px', boxSizing: 'border-box', margin: 'auto', boxShadow: '0 25px 50px rgba(0,0,0,0.25)', color: '#0f172a' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', color: '#ef4444' }}>
+                    <ShieldAlert size={30} />
+                    <h2 id="lockdown-title" style={{ margin: 0, fontSize: '1.35rem' }}>Advertencia crítica</h2>
+                </div>
+                <div id="lockdown-description" style={{ lineHeight: 1.6, color: '#475569', margin: '1.5rem 0' }}>
+                    <p>Estás a punto de activar el <strong>LOCKDOWN GLOBAL</strong>.</p>
+                    <p>Esto bloqueará todo el tráfico de red de las bases de datos de todos los inquilinos. ¿Confirmas esta acción?</p>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', flexWrap: 'wrap' }}>
+                    <button autoFocus onClick={() => setConfirmLockdown(false)} style={{ padding: '12px 20px', border: '1px solid #cbd5e1', borderRadius: '8px', background: 'white', color: '#475569', fontWeight: 'bold', cursor: 'pointer' }}>Cancelar</button>
+                    <button onClick={() => { setPanicMode(true); setConfirmLockdown(false); }} style={{ padding: '12px 20px', border: 'none', borderRadius: '8px', background: '#ef4444', color: 'white', fontWeight: 'bold', cursor: 'pointer' }}>Activar LOCKDOWN</button>
+                </div>
+            </dialog>
             <div style={{ background: panicMode ? 'linear-gradient(90deg, #7f1d1d 0%, #ef4444 100%)' : 'linear-gradient(90deg, #090979 0%, #00d4ff 100%)', padding: '3rem', color: 'white', boxShadow: '0 4px 10px rgba(0,0,0,0.1)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', transition: 'background 0.5s' }}>
                 <div>
                     <h1 style={{ margin: '0 0 10px 0', fontSize: '2.2rem', fontWeight: '400', display: 'flex', alignItems: 'center', gap: '15px' }}>
@@ -186,21 +205,12 @@ export default function AdminDBs() {
                     </h1>
                     <p style={{ margin: 0, fontSize: '1.1rem', opacity: 0.9 }}>Vista general de inquilinos, consumo de recursos y motores de antivirus desplegados.</p>
                 </div>
-                <div>
-                    <button 
-                        onClick={togglePanic}
-                        style={{ background: panicMode ? 'rgba(255,255,255,0.2)' : '#ef4444', color: 'white', border: panicMode ? '2px solid white' : 'none', padding: '15px 25px', borderRadius: '12px', fontSize: '1.1rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', boxShadow: panicMode ? 'none' : '0 10px 15px -3px rgba(239, 68, 68, 0.5)', transition: 'all 0.3s' }}
-                    >
-                        {panicMode ? <Unlock /> : <Lock />} 
-                        {panicMode ? 'Restaurar Tráfico' : 'LOCKDOWN (BOTÓN DE PÁNICO)'}
-                    </button>
-                </div>
             </div>
 
             <div style={{ padding: '3rem', flex: 1 }}>
                 
                 {/* KPIs y Orígenes */}
-                <div style={{ display: 'flex', gap: '20px', marginBottom: '2.5rem' }}>
+                <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap', marginBottom: '2.5rem' }}>
                     <div style={{ flex: 1, background: 'white', padding: '1.5rem', borderRadius: '12px', boxShadow: '0 4px 6px rgba(0,0,0,0.05)', display: 'flex', alignItems: 'center', gap: '20px', borderLeft: '5px solid #3b82f6' }}>
                         <div style={{ background: '#eff6ff', padding: '15px', borderRadius: '50%' }}>
                             <Users size={32} color="#3b82f6" />
@@ -219,21 +229,11 @@ export default function AdminDBs() {
                             <p style={{ margin: '5px 0 0 0', fontSize: '2rem', fontWeight: 'bold', color: '#0f172a' }}>{totalDbs}</p>
                         </div>
                     </div>
-                    <div style={{ flex: 1, background: 'white', padding: '1.5rem', borderRadius: '12px', boxShadow: '0 4px 6px rgba(0,0,0,0.05)', borderLeft: '5px solid #8b5cf6' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '15px' }}>
-                            <ShieldAlert size={24} color="#8b5cf6" />
-                            <h3 style={{ margin: 0, color: '#64748b', fontSize: '1rem' }}>Top Tipos de Ataques</h3>
-                        </div>
-                        <div style={{ fontSize: '0.85rem', fontWeight: 'bold', color: '#334155' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}><span>Inyección Comandos SO (AST)</span><span>{pctAst}% ({globalAst})</span></div>
-                            <div style={{ width: '100%', height: '6px', background: '#f1f5f9', borderRadius: '3px', marginBottom: '10px' }}><div style={{ width: `${pctAst}%`, height: '100%', background: '#ef4444', borderRadius: '3px', transition: 'width 0.5s' }}></div></div>
-                            
-                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}><span>Malware en BLOBs (Tika)</span><span>{pctTika}% ({globalTika})</span></div>
-                            <div style={{ width: '100%', height: '6px', background: '#f1f5f9', borderRadius: '3px', marginBottom: '10px' }}><div style={{ width: `${pctTika}%`, height: '100%', background: '#f59e0b', borderRadius: '3px', transition: 'width 0.5s' }}></div></div>
-
-                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}><span>Exfiltración (INTO OUTFILE)</span><span>{pctExfil}% ({globalExfil})</span></div>
-                            <div style={{ width: '100%', height: '6px', background: '#f1f5f9', borderRadius: '3px' }}><div style={{ width: `${pctExfil}%`, height: '100%', background: '#3b82f6', borderRadius: '3px', transition: 'width 0.5s' }}></div></div>
-                        </div>
+                    <div style={{ flex: 1, minWidth: '260px', background: 'white', padding: '1.5rem', borderRadius: '12px', boxShadow: '0 4px 6px rgba(0,0,0,0.05)', borderLeft: '5px solid #ef4444', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <button onClick={togglePanic} style={{ background: panicMode ? '#10b981' : '#ef4444', color: 'white', border: 'none', padding: '15px 25px', borderRadius: '12px', fontSize: '1.1rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', boxShadow: '0 4px 10px rgba(239,68,68,0.2)' }}>
+                            {panicMode ? <Unlock /> : <Lock />}
+                            {panicMode ? 'Restaurar Tráfico' : 'LOCKDOWN (BOTÓN DE PÁNICO)'}
+                        </button>
                     </div>
                 </div>
 
@@ -301,6 +301,7 @@ export default function AdminDBs() {
                         <thead style={{ background: '#f8fafc', color: '#475569', textAlign: 'left', fontSize: '0.9rem' }}>
                             <tr>
                                 <th style={{ padding: '1rem', borderBottom: '2px solid #e2e8f0' }}>Correo del Usuario</th>
+                                <th style={{ padding: '1rem', borderBottom: '2px solid #e2e8f0' }}>Rol</th>
                                 <th style={{ padding: '1rem', borderBottom: '2px solid #e2e8f0', textAlign: 'center' }}>BDs</th>
                                 <th style={{ padding: '1rem', borderBottom: '2px solid #e2e8f0', textAlign: 'center' }}>Ancho de Banda</th>
                                 <th style={{ padding: '1rem', borderBottom: '2px solid #e2e8f0', textAlign: 'center' }}>Acciones</th>
@@ -313,8 +314,12 @@ export default function AdminDBs() {
                                 <tr key={idx} style={{ transition: 'background 0.2s', opacity: isBanned ? 0.6 : 1 }} onMouseOver={(e) => e.currentTarget.style.backgroundColor = '#f1f5f9'} onMouseOut={(e) => e.currentTarget.style.backgroundColor = 'transparent'}>
                                     <td style={{ padding: '1.2rem 1rem', borderBottom: '1px solid #e2e8f0', fontWeight: 'bold', color: isBanned ? '#ef4444' : '#334155' }}>
                                         {stat.email}
-                                        <span style={{ marginLeft: '10px', background: '#3b82f6', color: 'white', padding: '2px 8px', borderRadius: '12px', fontSize: '0.75rem' }}>{stat.role === 'ADMIN_DBA' ? 'Admin' : 'Cliente'}</span>
                                         {isBanned && <span style={{ marginLeft: '10px', background: '#ef4444', color: 'white', padding: '2px 8px', borderRadius: '12px', fontSize: '0.75rem' }}>Suspendido</span>}
+                                    </td>
+                                    <td style={{ padding: '1.2rem 1rem', borderBottom: '1px solid #e2e8f0' }}>
+                                        <span style={{ background: stat.role === 'ADMIN_DBA' ? '#3b82f6' : '#8b5cf6', color: 'white', padding: '4px 10px', borderRadius: '12px', fontSize: '0.8rem', fontWeight: 'bold' }}>
+                                            {stat.role === 'ADMIN_DBA' ? 'Administrador' : 'Cliente'}
+                                        </span>
                                     </td>
                                     <td style={{ padding: '1.2rem 1rem', borderBottom: '1px solid #e2e8f0', textAlign: 'center', color: '#0f172a', fontWeight: 'bold' }}>
                                         {stat.dbCount}

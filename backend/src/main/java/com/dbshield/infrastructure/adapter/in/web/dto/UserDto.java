@@ -11,5 +11,7 @@ public class UserDto {
     private String fullName;
     private String country;
     private String city;
+    private String banReason;
+    private java.time.LocalDateTime bannedAt;
     private String phone;
 }

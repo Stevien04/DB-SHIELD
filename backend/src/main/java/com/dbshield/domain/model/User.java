@@ -12,4 +12,6 @@ public class User {
     private String country;
     private String city;
     private String phone;
+    private String banReason;
+    private java.time.LocalDateTime bannedAt;
 }

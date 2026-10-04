@@ -8,6 +8,8 @@ import DamMonitor from './pages/DamMonitor';
 import Databases from './pages/Databases';
 import AdminUsers from './pages/AdminUsers';
 import AdminDBs from './pages/AdminDBs';
+import ProxyPanel from './pages/ProxyPanel';
+import ApiIntegration from './pages/ApiIntegration';
 
 function ProtectedRoute({ children, reqRole }: { children: JSX.Element, reqRole?: string }) {
     const { token, role } = useAuth();
@@ -21,7 +23,7 @@ function DefaultRoute() {
     if (role === 'ADMIN_DBA' || role === 'ROLE_ADMIN_DBA') {
         return <Navigate to="/admin/users" />;
     }
-    return <Dashboard />;
+    return <Navigate to="/databases" replace />;
 }
 
 function App() {
@@ -34,8 +36,11 @@ function App() {
           <Route path="databases" element={<Databases />} />
           <Route path="quarantine" element={<Quarantine />} />
           <Route path="dam" element={<DamMonitor />} />
+          <Route path="proxy" element={<ProxyPanel />} />
+          <Route path="integration" element={<ApiIntegration />} />
           <Route path="admin/users" element={<ProtectedRoute reqRole="ADMIN_DBA"><AdminUsers /></ProtectedRoute>} />
           <Route path="admin/dbs" element={<ProtectedRoute reqRole="ADMIN_DBA"><AdminDBs /></ProtectedRoute>} />
+          <Route path="dashboard" element={<ProtectedRoute reqRole="ADMIN_DBA"><Dashboard /></ProtectedRoute>} />
         </Route>
       </Routes>
     </Router>

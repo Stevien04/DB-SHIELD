@@ -32,6 +32,8 @@ public class UserController {
                 .fullName(u.getFullName())
                 .country(u.getCountry())
                 .city(u.getCity())
+                  .banReason(u.getBanReason())
+                  .bannedAt(u.getBannedAt())
                 .phone(u.getPhone())
                 .build())
             .collect(Collectors.toList());
@@ -73,6 +75,8 @@ public class UserController {
             .fullName(request.getFullName())
             .country(request.getCountry())
             .city(request.getCity())
+            .banReason(request.getBanReason())
+            .bannedAt(request.getBannedAt())
             .phone(request.getPhone())
             .build();
         User updated = userManageUseCase.updateUser(id, user);
@@ -84,6 +88,8 @@ public class UserController {
             .fullName(updated.getFullName())
             .country(updated.getCountry())
             .city(updated.getCity())
+            .banReason(updated.getBanReason())
+            .bannedAt(updated.getBannedAt())
             .phone(updated.getPhone())
             .build());
     }
