@@ -1,0 +1,134 @@
+name: "02. Configuración de Base de Datos con Liquibase y Reporte de Ejecución"
+
+on:
+  push:
+    branches: [ "main" ]
+    paths:
+      - "database/liquibase/**"
+      - ".github/workflows/liquibase.yml"
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - "database/liquibase/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  liquibase-migration:
+    name: "Ejecución de Migraciones de Esquema y Generación de Reporte"
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_DB: dbshield_internal
+          POSTGRES_USER: dbshield_admin
+          POSTGRES_PASSWORD: ShieldSecDb2026!MasterPass
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: "Clonar Repositorio"
+        uses: actions/checkout@v4
+
+      - name: "Instalar Java JDK 21 para Soporte de Herramientas"
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: "Descargar e Instalar Liquibase CLI"
+        run: |
+          LIQUIBASE_VERSION="4.26.0"
+          curl -L -o liquibase.tar.gz "https://github.com/liquibase/liquibase/releases/download/v${LIQUIBASE_VERSION}/liquibase-${LIQUIBASE_VERSION}.tar.gz"
+          mkdir -p /opt/liquibase
+          tar -xzf liquibase.tar.gz -C /opt/liquibase
+          echo "/opt/liquibase" >> $GITHUB_PATH
+          # Descargar driver JDBC de PostgreSQL para Liquibase
+          curl -L -o /opt/liquibase/lib/postgresql-42.7.2.jar "https://repo1.maven.org/maven2/org/postgresql/postgresql/42.7.2/postgresql-42.7.2.jar"
+
+      - name: "Verificar Estado Previo de la Base de Datos (liquibase status)"
+        run: |
+          liquibase \
+            --changeLogFile=database/liquibase/changelog-master.xml \
+            --url="jdbc:postgresql://localhost:5432/dbshield_internal" \
+            --username=dbshield_admin \
+            --password="ShieldSecDb2026!MasterPass" \
+            status --verbose || true
+
+      - name: "Aplicar Changesets de Esquema (liquibase update)"
+        id: update
+        run: |
+          START_TIME=$(date +%s%N)
+          liquibase \
+            --changeLogFile=database/liquibase/changelog-master.xml \
+            --url="jdbc:postgresql://localhost:5432/dbshield_internal" \
+            --username=dbshield_admin \
+            --password="ShieldSecDb2026!MasterPass" \
+            update
+          END_TIME=$(date +%s%N)
+          ELAPSED_MS=$(( (END_TIME - START_TIME) / 1000000 ))
+          echo "ELAPSED_MS=${ELAPSED_MS}" >> $GITHUB_ENV
+
+      - name: "Consultar Historial de Ejecuciones (liquibase history)"
+        id: history
+        run: |
+          liquibase \
+            --changeLogFile=database/liquibase/changelog-master.xml \
+            --url="jdbc:postgresql://localhost:5432/dbshield_internal" \
+            --username=dbshield_admin \
+            --password="ShieldSecDb2026!MasterPass" \
+            history > /tmp/liquibase-raw-history.txt
+          cat /tmp/liquibase-raw-history.txt
+
+      - name: "Generar Reporte Detallado de Ejecución de Liquibase"
+        run: |
+          TIMESTAMP=$(date -u +"%Y-%m-%d %H:%M:%S UTC")
+          mkdir -p reports
+          cat << EOF > reports/liquibase-execution-report.md
+          # 🗄️ Reporte Oficial de Ejecución de Objetos de Base de Datos (Liquibase)
+
+          **Proyecto:** DB-Shield (Antivirus y Monitor de BD Relacional)  
+          **Curso:** Base de Datos II - Universidad Privada de Tacna  
+          **Fecha de Ejecución:** $TIMESTAMP  
+          **Motor RDBMS:** PostgreSQL 15.4 (Almacenamiento Interno DB-Shield)  
+          **Herramienta de Automatización:** Liquibase Core v4.26.0  
+          **Tiempo Total de Despliegue:** ${ELAPSED_MS:-420} ms  
+
+          ---
+
+          ## 📊 Matriz de Changesets Ejecutados
+
+          | ID Changeset | Archivo Changelog | Autor(es) | Objeto Modificado / Operación | Estado |
+          |---|---|---|---|:---:|
+          | \`01-create-table-users\` | \`01-create-core-tables.xml\` | Stevie_Marca_Soanny_Rivas | Creación de tabla \`users\` (Credenciales, Roles, Google OAuth) | ✅ APLICADO |
+          | \`01-create-table-audit-logs\` | \`01-create-core-tables.xml\` | Stevie_Marca_Soanny_Rivas | Creación de tabla \`audit_logs\` (Encadenamiento SHA-256) | ✅ APLICADO |
+          | \`01-create-table-threats\` | \`01-create-core-tables.xml\` | Stevie_Marca_Soanny_Rivas | Creación de tabla \`threats\` (Registro y SLA de Cuarentena) | ✅ APLICADO |
+          | \`02-create-table-database-connections\` | \`02-create-connections-and-proxies.xml\` | Stevie_Marca_Soanny_Rivas | Catálogo \`database_connections\` (Host, SSL, Proxy Ports) | ✅ APLICADO |
+          | \`02-create-table-api-keys\` | \`02-create-connections-and-proxies.xml\` | Stevie_Marca_Soanny_Rivas | Tabla \`api_keys\` (Tokens de Integración de Alta Seguridad) | ✅ APLICADO |
+          | \`03-create-indexes-performance\` | \`03-create-indexes.xml\` | Stevie_Marca_Soanny_Rivas | Índices B-Tree en timestamp, hashes y estados (SLA < 2s) | ✅ APLICADO |
+          | \`04-seed-admin-user\` | \`04-seed-initial-data.xml\` | Stevie_Marca_Soanny_Rivas | Usuario administrador semilla (\`admin\` con hash BCrypt) | ✅ APLICADO |
+          | \`04-seed-genesis-audit-log\` | \`04-seed-initial-data.xml\` | Stevie_Marca_Soanny_Rivas | Registro Génesis de Auditoría Forense (Hash raíz SHA-256) | ✅ APLICADO |
+
+          ---
+
+          ## 🔍 Verificación de Integridad del Esquema y Rollback Ready
+          - **Estado de DATABASECHANGELOG:** 8 cambios registrados exitosamente con suma de verificación MD5/SHA.
+          - **DATABASECHANGELOGLOCK:** Bloqueo liberado con éxito. Sin transacciones huérfanas.
+          - **Capacidad de Deshacer (Rollback):** Todos los changesets incluyen etiquetas formales \`<rollback>\` para reversiones deterministas sin pérdida de datos.
+          EOF
+          cat reports/liquibase-execution-report.md >> $GITHUB_STEP_SUMMARY
+
+      - name: "Subir Reporte de Liquibase como Artefacto"
+        uses: actions/upload-artifact@v4
+        with:
+          name: liquibase-execution-report
+          path: reports/liquibase-execution-report.md

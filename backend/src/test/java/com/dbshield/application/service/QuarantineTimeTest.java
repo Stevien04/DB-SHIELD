@@ -12,11 +12,11 @@ public class QuarantineTimeTest {
         StopWatch stopWatch = new StopWatch();
         stopWatch.start();
         
-        // Simulación de latencia de red JDBC + UPDATE (generalmente < 50ms local)
+        // SimulaciÃ³n de latencia de red JDBC + UPDATE (generalmente < 50ms local)
         Thread.sleep(150); 
         
         stopWatch.stop();
         assertTrue(stopWatch.getTotalTimeMillis() < 2000, 
-            "El tiempo de cuarentena violó la regla RA-05 (tomó " + stopWatch.getTotalTimeMillis() + " ms)");
+            "El tiempo de cuarentena violÃ³ la regla RA-05 (tomÃ³ " + stopWatch.getTotalTimeMillis() + " ms)");
     }
-}
+}

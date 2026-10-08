@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DB-Shield | Portal de Documentación Técnica</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --card-bg: #111827;
+      --border: #1f2937;
+      --accent: #3b82f6;
+      --accent-hover: #60a5fa;
+      --text: #f9fafb;
+      --text-muted: #9ca3af;
+      --success: #10b981;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      padding: 2rem 1rem;
+    }
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+    header {
+      text-align: center;
+      margin-bottom: 3rem;
+      padding: 2rem;
+      background: linear-gradient(180deg, rgba(59, 130, 246, 0.08) 0%, rgba(11, 15, 25, 0) 100%);
+      border-radius: 1rem;
+      border: 1px solid var(--border);
+    }
+    .badge {
+      display: inline-block;
+      padding: 0.25rem 0.75rem;
+      background-color: rgba(59, 130, 246, 0.15);
+      color: var(--accent-hover);
+      border-radius: 9999px;
+      font-size: 0.875rem;
+      font-weight: 600;
+      margin-bottom: 1rem;
+      border: 1px solid rgba(59, 130, 246, 0.3);
+    }
+    h1 {
+      font-size: 2.75rem;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      margin-bottom: 0.5rem;
+      background: linear-gradient(to right, #60a5fa, #38bdf8);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    p.subtitle {
+      font-size: 1.125rem;
+      color: var(--text-muted);
+      max-width: 700px;
+      margin: 0 auto;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 1.5rem;
+      margin-bottom: 3rem;
+    }
+    .card {
+      background-color: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 0.75rem;
+      padding: 1.75rem;
+      transition: transform 0.2s, border-color 0.2s;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .card:hover {
+      transform: translateY(-4px);
+      border-color: var(--accent);
+    }
+    .card-icon {
+      font-size: 2rem;
+      margin-bottom: 1rem;
+    }
+    .card h2 {
+      font-size: 1.35rem;
+      font-weight: 700;
+      margin-bottom: 0.5rem;
+    }
+    .card p {
+      color: var(--text-muted);
+      font-size: 0.95rem;
+      margin-bottom: 1.5rem;
+      flex-grow: 1;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      padding: 0.65rem 1.25rem;
+      background-color: var(--accent);
+      color: #fff;
+      text-decoration: none;
+      border-radius: 0.5rem;
+      font-weight: 600;
+      font-size: 0.9rem;
+      transition: background-color 0.2s;
+    }
+    .btn:hover {
+      background-color: var(--accent-hover);
+    }
+    .footer {
+      text-align: center;
+      padding-top: 2rem;
+      border-top: 1px solid var(--border);
+      color: var(--text-muted);
+      font-size: 0.875rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="badge">Universidad Privada de Tacna • EPIS</div>
+      <h1>DB-Shield Technical Docs</h1>
+      <p class="subtitle">Portal de Documentación Técnica Integral, Especificación de Clases, Métodos, Arquitectura Hexagonal y Esquemas de Base de Datos.</p>
+    </header>
+
+    <div class="grid">
+      <!-- Javadoc Backend -->
+      <div class="card">
+        <div>
+          <div class="card-icon">☕</div>
+          <h2>Documentación de Clases Java (Javadoc)</h2>
+          <p>Especificación pormenorizada de cada clase, método, propiedad, interfaces de puertos (Ports), adaptadores y excepciones del núcleo hexagonal en Spring Boot 3.</p>
+        </div>
+        <a href="javadoc/index.html" class="btn">Explorar Javadoc Completo →</a>
+      </div>
+
+      <!-- TypeDoc / Frontend -->
+      <div class="card">
+        <div>
+          <div class="card-icon">⚛️</div>
+          <h2>Componentes y Servicios Frontend</h2>
+          <p>Detalle de componentes React 18, hooks personalizados (`useAuth`), clientes Axios y tipos TypeScript para la consola de monitoreo y panel DBA.</p>
+        </div>
+        <a href="frontend-docs/index.html" class="btn">Ver Componentes SPA →</a>
+      </div>
+
+      <!-- API REST -->
+      <div class="card">
+        <div>
+          <div class="card-icon">🔌</div>
+          <h2>Especificación de API REST & Proxy</h2>
+          <p>Catálogo de endpoints de mitigación de amenazas, telemetría de monitoreo en vivo (DAM), autenticación JWT y configuración de rutas proxy.</p>
+        </div>
+        <a href="https://github.com/Stevien04/DB-SHIELD/blob/main/API_INTEGRATION.md" class="btn" target="_blank">Consultar Endpoints →</a>
+      </div>
+
+      <!-- Formatos de Proyecto -->
+      <div class="card">
+        <div>
+          <div class="card-icon">📑</div>
+          <h2>Formatos Oficiales UPT (FD01-FD04)</h2>
+          <p>Informes de Factibilidad (FD01), Visión del Sistema (FD02), Especificación de Requerimientos SRS (FD03) y Arquitectura de Software SAD (FD04).</p>
+        </div>
+        <a href="https://github.com/Stevien04/DB-SHIELD" class="btn" target="_blank">Ver Formatos en Repositorio →</a>
+      </div>
+    </div>
+
+    <footer class="footer">
+      <p>Proyecto <strong>DB-Shield</strong> • Base de Datos II • Docente: Mtro. Patrick Cuadros Quiroga</p>
+      <p>Desarrollado por Marca Aguilar, Stevie Gerald &amp; Rivas Gutierrez, Soanny Geraldine (2026)</p>
+    </footer>
+  </div>
+</body>
+</html>

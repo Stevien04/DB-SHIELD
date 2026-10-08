@@ -1,0 +1,88 @@
+name: "03. Estrategia de Copias de Seguridad y Reporte de Verificación"
+
+on:
+  schedule:
+    # Ejecución automática todas las noches a las 02:00 AM UTC
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: "Motivo del Respaldo Manual"
+        required: false
+        default: "Auditoría / Respaldo Preventivo"
+
+permissions:
+  contents: read
+
+jobs:
+  database-backup-and-verify:
+    name: "Backup Lógico, Checksum SHA-256 y Prueba de Restauración"
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_DB: dbshield_internal
+          POSTGRES_USER: dbshield_admin
+          POSTGRES_PASSWORD: ShieldSecDb2026!MasterPass
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: "Clonar Repositorio"
+        uses: actions/checkout@v4
+
+      - name: "Configurar Entorno Python"
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: "Instalar Cliente PostgreSQL Oficial (psql y pg_dump)"
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y postgresql-client
+
+      - name: "Poblar Esquema Base para Simular Carga Operacional"
+        env:
+          PGPASSWORD: ShieldSecDb2026!MasterPass
+        run: |
+          psql -h localhost -p 5432 -U dbshield_admin -d dbshield_internal << 'EOF'
+          CREATE TABLE IF NOT EXISTS users (
+            id SERIAL PRIMARY KEY,
+            username VARCHAR(50) UNIQUE NOT NULL,
+            role VARCHAR(50) NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+          );
+          CREATE TABLE IF NOT EXISTS audit_logs (
+            id SERIAL PRIMARY KEY,
+            action VARCHAR(50) NOT NULL,
+            details TEXT,
+            current_hash VARCHAR(64) NOT NULL
+          );
+          INSERT INTO users (username, role) VALUES ('admin', 'ADMIN_DBA'), ('analyst_1', 'SECURITY_ANALYST');
+          INSERT INTO audit_logs (action, details, current_hash) VALUES ('LOGIN_SUCCESS', 'User admin logged in', 'a3f5c9e2b81...');
+          EOF
+
+      - name: "Ejecutar Estrategia de Copia de Seguridad y Prueba de Recuperabilidad"
+        run: |
+          python3 scripts/backup_database.py
+
+      - name: "Publicar Reporte de Copia de Seguridad en GitHub Step Summary"
+        run: |
+          cat reports/backup-execution-report.md >> $GITHUB_STEP_SUMMARY
+
+      - name: "Almacenar Copia de Seguridad y Checksums como Artefacto Cifrado"
+        uses: actions/upload-artifact@v4
+        with:
+          name: dbshield-database-backups
+          path: |
+            backups/*.sql.gz
+            backups/*.sha256
+            reports/backup-execution-report.md
+          retention-days: 30
