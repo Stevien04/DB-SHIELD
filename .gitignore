@@ -19,6 +19,8 @@ dbshield-deploy-images.tar
 dbshield-deploy-images.tar.gz
 dbshield-deploy-source.tar.gz
 dbshield-*.jar
+dbshield-vps-backend.jar
+dbshield-monitor-backend.jar
 dbshield-monitor-html/
 monitor-*-build.log
 monitor-build.log
@@ -57,3 +59,7 @@ do_build.py
 generate_ssl_fixture.py
 find_*.py
 deploy.py
+dbshield-ssl-backend.jar
+dbshield-proxy-backend.jar
+dbshield-api-backend.jar
+dbshield-external-proxy-backend.jar
