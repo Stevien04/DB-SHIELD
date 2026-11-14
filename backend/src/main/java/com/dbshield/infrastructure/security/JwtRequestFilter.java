@@ -20,7 +20,9 @@ public class JwtRequestFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return request.getServletPath().startsWith("/api/v1/auth/");
+        String path = request.getServletPath();
+        return path.equals("/api/v1/auth/login") || path.equals("/api/v1/auth/register")
+                || path.equals("/api/v1/auth/google") || path.equals("/api/v1/auth/google/config");
     }
 
     @Override
@@ -37,6 +39,14 @@ public class JwtRequestFilter extends OncePerRequestFilter {
                 }
                 SecurityContextHolder.getContext().setAuthentication(
                     new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities()));
+                // Correlación en logs: el usuario autenticado aparece en cada línea de esta petición.
+                request.setAttribute(com.dbshield.infrastructure.observability.RequestLoggingFilter.USER_ATTRIBUTE, username);
+                org.slf4j.MDC.put("user", username);
+            } catch (SessionStoreUnavailableException unavailable) {
+                SecurityContextHolder.clearContext();
+                response.sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE,
+                        "El servicio de sesiones no está disponible");
+                return;
             } catch (RuntimeException invalid) {
                 SecurityContextHolder.clearContext();
                 response.sendError(HttpServletResponse.SC_UNAUTHORIZED);

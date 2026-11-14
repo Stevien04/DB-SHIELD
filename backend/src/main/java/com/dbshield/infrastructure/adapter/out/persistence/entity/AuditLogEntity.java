@@ -14,4 +14,6 @@ public class AuditLogEntity {
     private String previousHash;
     @Column(unique = true, nullable = false)
     private String hash;
+    @Column(name="hash_version", nullable=false)
+    private int hashVersion = 2;
 }

@@ -1,5 +1,5 @@
 package com.dbshield;
-import com.dbshield.application.service.DatabaseAccessService;
+import com.dbshield.infrastructure.service.DatabaseAccessService;
 import com.dbshield.infrastructure.adapter.in.web.controller.RealDatabaseController;
 import com.dbshield.infrastructure.adapter.out.jdbc.*;
 import com.dbshield.infrastructure.adapter.out.persistence.*;

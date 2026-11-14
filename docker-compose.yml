@@ -1,45 +1,77 @@
-version: '3.8'
-
 services:
   # 1. FRONTEND: Interfaz de Usuario aislada
   frontend:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     build:
       context: ./frontend
     ports:
-      - "80:80"
+      - "${FRONTEND_PORT:-80}:80"
     networks:
       - dbshield-net
     depends_on:
       - backend
 
-  # 2. BACKEND (Antivirus/Motor): Lógica de escaneo y API
+  # 2. BACKEND (Antivirus/Motor): LÃ³gica de escaneo y API
   backend:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     build:
       context: ./backend
     ports:
-      - "8080:8080"
+      - "${BACKEND_PORT:-8080}:8080"
     environment:
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
+      - TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID:-}
+      - DBSHIELD_TELEGRAM_COOLDOWN_SECONDS=${DBSHIELD_TELEGRAM_COOLDOWN_SECONDS:-60}
+      - DBSHIELD_TELEGRAM_COMMANDS_ENABLED=${DBSHIELD_TELEGRAM_COMMANDS_ENABLED:-true}
+      - DBSHIELD_TELEGRAM_ZONE=${DBSHIELD_TELEGRAM_ZONE:-America/Lima}
       - DBSHIELD_INTERNAL_HOST=sql-proxy
       - DBSHIELD_PROXY_HOST=sql-proxy
       - DBSHIELD_PROXY_EVENTS_DIR=/proxy-events
       - SPRING_PROFILES_ACTIVE=docker
+      - MANAGEMENT_SERVER_PORT=9091
       - SPRING_DATASOURCE_URL=jdbc:postgresql://internal-db:5432/dbshield
       - SPRING_DATASOURCE_USERNAME=dbshield_user
       - SPRING_DATASOURCE_PASSWORD=${DB_PASSWORD:?Configura DB_PASSWORD en .env}
       - JWT_SECRET=${JWT_SECRET:?Configura JWT_SECRET en .env}
       - SPRING_DATASOURCE_DRIVER_CLASS_NAME=org.postgresql.Driver
-      # Secretos adicionales como JWT_SECRET irían aquí
+      - DBSHIELD_ALLOWED_ORIGINS=${DBSHIELD_ALLOWED_ORIGINS:-http://localhost,http://localhost:80,http://localhost:5173,http://127.0.0.1:5173}
+      - DBSHIELD_REDIS_ENABLED=true
+      - DBSHIELD_REDIS_MAX_ATTEMPTS=${DBSHIELD_REDIS_MAX_ATTEMPTS:-5}
+      - DBSHIELD_REDIS_WINDOW_SECONDS=${DBSHIELD_REDIS_WINDOW_SECONDS:-600}
+      - DBSHIELD_REDIS_LOCK_SECONDS=${DBSHIELD_REDIS_LOCK_SECONDS:-600}
+      - SPRING_DATA_REDIS_HOST=redis
+      - SPRING_DATA_REDIS_PORT=6379
+      - SPRING_DATA_REDIS_PASSWORD=${REDIS_PASSWORD:?Configura REDIS_PASSWORD en .env}
+      # Secretos adicionales como JWT_SECRET irÃ­an aquÃ­
     volumes:
       - proxy-events:/proxy-events
     networks:
       - dbshield-net
     depends_on:
       internal-db:
-        condition: service_healthy # Espera a que la BD esté lista
+        condition: service_healthy # Espera a que la BD estÃ© lista
+      proxy-events-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
 
-  # 3. INTERNAL-DB: Base de datos exclusiva para la administración
+  # 3. INTERNAL-DB: Base de datos exclusiva para la administraciÃ³n
   internal-db:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     image: postgres:16-alpine
     environment:
       - POSTGRES_DB=dbshield
@@ -56,12 +88,58 @@ services:
       timeout: 5s
       retries: 5
 
+  # No publica puertos: Redis solo acepta conexiones dentro de dbshield-net.
+  redis:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Configura REDIS_PASSWORD en .env}
+    command:
+      - /bin/sh
+      - -c
+      - 'exec redis-server --appendonly yes --appendfsync everysec --maxmemory 128mb --maxmemory-policy noeviction --requirepass "$$REDIS_PASSWORD"'
+    volumes:
+      - redis-data:/data
+    networks: [dbshield-net]
+    healthcheck:
+      test: ["CMD-SHELL", 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+
+  # Prepara el volumen compartido antes de iniciar el proxy (UID 65532).
+  # Impide fallos de escritura de eventos si el backend monta primero el volumen.
+  proxy-events-init:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    image: busybox:1.36.1
+    user: "0:0"
+    command: ["sh", "-c", "mkdir -p /events && chown -R 65532:65532 /events && chmod 770 /events"]
+    volumes:
+      - proxy-events:/events
+    networks: [dbshield-net]
+    restart: "no"
+
   sql-proxy:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     build: ./sql-proxy
     image: dbshield-sql-proxy:20261003
     restart: unless-stopped
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${PROXY_HOST_PORT:-5432}:5432"
       - "127.0.0.1:15432-15463:15432-15463"
     environment:
       UPSTREAM_HOST: internal-db
@@ -73,12 +151,58 @@ services:
     depends_on:
       internal-db:
         condition: service_healthy
+      proxy-events-init:
+        condition: service_completed_successfully
+
+  prometheus:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    image: prom/prometheus:v2.55.1
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    networks: [dbshield-net]
+    depends_on: [backend]
+
+  grafana:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    image: grafana/grafana:11.4.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Configura GRAFANA_ADMIN_PASSWORD en .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    networks: [dbshield-net]
+    depends_on: [prometheus]
 
   # ==========================================
   # PERFIL DEMO: BDs Externas de clientes para pruebas (Postgres y MySQL)
   # Se levantan con: docker compose --profile demo up
   # ==========================================
   demo-pg:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     image: postgres:14-alpine
     profiles: ["demo"]
     ports:
@@ -86,11 +210,16 @@ services:
     environment:
       - POSTGRES_DB=client_pg
       - POSTGRES_USER=client_user
-      - POSTGRES_PASSWORD=${DEMO_DB_PASSWORD:?Configura DEMO_DB_PASSWORD en .env}
+      - POSTGRES_PASSWORD=${DEMO_DB_PASSWORD:-}
     networks:
       - dbshield-net
 
   demo-mysql:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     image: mysql:8.0
     profiles: ["demo"]
     ports:
@@ -98,8 +227,8 @@ services:
     environment:
       - MYSQL_DATABASE=client_mysql
       - MYSQL_USER=client_user
-      - MYSQL_PASSWORD=${DEMO_DB_PASSWORD:?Configura DEMO_DB_PASSWORD en .env}
-      - MYSQL_ROOT_PASSWORD=${DEMO_ROOT_PASSWORD:?Configura DEMO_ROOT_PASSWORD en .env}
+      - MYSQL_PASSWORD=${DEMO_DB_PASSWORD:-}
+      - MYSQL_ROOT_PASSWORD=${DEMO_ROOT_PASSWORD:-}
     networks:
       - dbshield-net
 
@@ -109,6 +238,9 @@ networks:
 
 volumes:
   proxy-events:
+  prometheus-data:
+  redis-data:
+  grafana-data:
   internal-db-data:
     driver: local
 

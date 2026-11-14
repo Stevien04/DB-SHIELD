@@ -1,6 +1,11 @@
 name: dbshield
 services:
   frontend:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     image: bdiiproyecto-frontend:latest
     restart: unless-stopped
     ports:
@@ -16,6 +21,11 @@ services:
       backend:
         condition: service_healthy
   backend:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     image: bdiiproyecto-backend:latest
     restart: unless-stopped
     mem_limit: 768m
@@ -26,12 +36,26 @@ services:
       - "127.0.0.1:8080:8080"
     environment:
       SPRING_PROFILES_ACTIVE: docker
+      MANAGEMENT_SERVER_PORT: 9091
       SPRING_DATASOURCE_URL: jdbc:postgresql://internal-db:5432/dbshield
-      SPRING_DATASOURCE_USERNAME: ${DB_USER}
-      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
+      SPRING_DATASOURCE_USERNAME: ${DB_USER:?Configura DB_USER en .env}
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:?Configura DB_PASSWORD en .env}
       SPRING_DATASOURCE_DRIVER_CLASS_NAME: org.postgresql.Driver
-      JWT_SECRET: ${JWT_SECRET}
+      JWT_SECRET: ${JWT_SECRET:?Configura JWT_SECRET en .env}
+      DBSHIELD_ALLOWED_ORIGINS: ${DBSHIELD_ALLOWED_ORIGINS:-http://localhost,http://localhost:80,http://localhost:5173,http://127.0.0.1:5173,http://31.220.88.80,https://31.220.88.80,http://db-shield.lat,https://db-shield.lat,http://www.db-shield.lat,https://www.db-shield.lat}
+      DBSHIELD_REDIS_ENABLED: "true"
+      DBSHIELD_REDIS_MAX_ATTEMPTS: ${DBSHIELD_REDIS_MAX_ATTEMPTS:-5}
+      DBSHIELD_REDIS_WINDOW_SECONDS: ${DBSHIELD_REDIS_WINDOW_SECONDS:-600}
+      DBSHIELD_REDIS_LOCK_SECONDS: ${DBSHIELD_REDIS_LOCK_SECONDS:-600}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: "6379"
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:?Configura REDIS_PASSWORD en .env}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      DBSHIELD_TELEGRAM_COOLDOWN_SECONDS: ${DBSHIELD_TELEGRAM_COOLDOWN_SECONDS:-60}
+      DBSHIELD_TELEGRAM_COMMANDS_ENABLED: ${DBSHIELD_TELEGRAM_COMMANDS_ENABLED:-true}
+      DBSHIELD_TELEGRAM_ZONE: ${DBSHIELD_TELEGRAM_ZONE:-America/Lima}
       DBSHIELD_INTERNAL_HOST: sql-proxy
       DBSHIELD_PROXY_HOST: sql-proxy
       DBSHIELD_PROXY_EVENTS_DIR: /proxy-events
@@ -41,6 +65,10 @@ services:
     depends_on:
       internal-db:
         condition: service_healthy
+      proxy-events-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "sh", "-c", "wget -q -O /dev/null http://localhost:8080/api/v1/auth/google/config"]
       interval: 10s
@@ -48,13 +76,18 @@ services:
       retries: 12
       start_period: 45s
   internal-db:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     image: postgres:16-alpine
     restart: unless-stopped
     mem_limit: 256m
     environment:
       POSTGRES_DB: dbshield
-      POSTGRES_USER: ${DB_USER}
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_USER: ${DB_USER:?Configura DB_USER en .env}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Configura DB_PASSWORD en .env}
     volumes:
       - internal-db-data:/var/lib/postgresql/data
     networks: [dbshield-net]
@@ -63,8 +96,56 @@ services:
       interval: 5s
       timeout: 5s
       retries: 15
+  # Redis protegido por clave; sin puerto publicado a Internet.
+  redis:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    mem_limit: 192m
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Configura REDIS_PASSWORD en .env}
+    command:
+      - /bin/sh
+      - -c
+      - 'exec redis-server --appendonly yes --appendfsync everysec --maxmemory 128mb --maxmemory-policy noeviction --requirepass "$$REDIS_PASSWORD"'
+    volumes:
+      - redis-data:/data
+    networks: [dbshield-net]
+    healthcheck:
+      test: ["CMD-SHELL", 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+
+  # Prepara el volumen compartido antes de iniciar el proxy (UID 65532).
+  # Impide fallos de escritura de eventos si el backend monta primero el volumen.
+  proxy-events-init:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    image: busybox:1.36.1
+    user: "0:0"
+    command: ["sh", "-c", "mkdir -p /events && chown -R 65532:65532 /events && chmod 770 /events"]
+    volumes:
+      - proxy-events:/events
+    networks: [dbshield-net]
+    restart: "no"
+
   sql-proxy:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     image: dbshield-sql-proxy:20261003
+    # Esta imagen DEBE reconstruirse con sql-proxy/metrics.py antes de desplegar.
     restart: unless-stopped
     mem_limit: 128m
     ports:
@@ -80,15 +161,53 @@ services:
     depends_on:
       internal-db:
         condition: service_healthy
+      proxy-events-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "-c", "import json,time; assert time.time()-json.load(open('/events/status.json'))['timestamp']<30"]
       interval: 10s
       timeout: 5s
       retries: 3
+  prometheus:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    image: prom/prometheus:v2.55.1
+    restart: unless-stopped
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=15d"]
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    networks: [dbshield-net]
+    depends_on: [backend]
+  grafana:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    image: grafana/grafana:11.4.0
+    restart: unless-stopped
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Configura GRAFANA_ADMIN_PASSWORD en .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    networks: [dbshield-net]
+    depends_on: [prometheus]
 networks:
   dbshield-net:
     driver: bridge
 volumes:
+  prometheus-data:
+  redis-data:
+  grafana-data:
   proxy-events:
   internal-db-data:
     external: true

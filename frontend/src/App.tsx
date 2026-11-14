@@ -8,8 +8,13 @@ import DamMonitor from './pages/DamMonitor';
 import Databases from './pages/Databases';
 import AdminUsers from './pages/AdminUsers';
 import AdminDBs from './pages/AdminDBs';
-import ProxyPanel from './pages/ProxyPanel';
-import ApiIntegration from './pages/ApiIntegration';
+import ProxyApi from './pages/ProxyApi';
+import Perfil from './pages/Perfil';
+import TelegramIntegration from './pages/TelegramIntegration';
+import Observability from './pages/Observability';
+import PowerBI from './pages/PowerBI';
+import Reports from './pages/Reports';
+import Jira from './pages/Jira';
 
 function ProtectedRoute({ children, reqRole }: { children: JSX.Element, reqRole?: string }) {
     const { token, role } = useAuth();
@@ -36,10 +41,19 @@ function App() {
           <Route path="databases" element={<Databases />} />
           <Route path="quarantine" element={<Quarantine />} />
           <Route path="dam" element={<DamMonitor />} />
-          <Route path="proxy" element={<ProxyPanel />} />
-          <Route path="integration" element={<ApiIntegration />} />
+          <Route path="proxy" element={<ProxyApi />} />
+          <Route path="integration" element={<ProxyApi initialTab="api" />} />
+          <Route path="perfil" element={<Perfil />} />
+          <Route path="sessions" element={<Navigate to="/perfil" replace />} />
+          <Route path="reports" element={<Reports />} />
+          <Route path="jira" element={<Jira />} />
+          <Route path="reports/powerbi" element={<PowerBI />} />
+          <Route path="powerbi" element={<Navigate to="/reports/powerbi" replace />} />
           <Route path="admin/users" element={<ProtectedRoute reqRole="ADMIN_DBA"><AdminUsers /></ProtectedRoute>} />
           <Route path="admin/dbs" element={<ProtectedRoute reqRole="ADMIN_DBA"><AdminDBs /></ProtectedRoute>} />
+          <Route path="admin/connections" element={<ProtectedRoute reqRole="ADMIN_DBA"><Databases /></ProtectedRoute>} />
+          <Route path="admin/telegram" element={<ProtectedRoute reqRole="ADMIN_DBA"><TelegramIntegration /></ProtectedRoute>} />
+          <Route path="admin/observability" element={<ProtectedRoute reqRole="ADMIN_DBA"><Observability /></ProtectedRoute>} />
           <Route path="dashboard" element={<ProtectedRoute reqRole="ADMIN_DBA"><Dashboard /></ProtectedRoute>} />
         </Route>
       </Routes>

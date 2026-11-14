@@ -1,5 +1,5 @@
 package com.dbshield.infrastructure.adapter.in.web.controller;
-import com.dbshield.application.service.*;
+import com.dbshield.infrastructure.service.*;
 import com.dbshield.infrastructure.adapter.out.jdbc.*;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
@@ -24,6 +24,9 @@ public class IntegrationApiController {
     @PostMapping("/keys") public Map<String,Object> create(Principal user,@Valid @RequestBody KeyRequest req) { return keys.create(user.getName(),req.databaseId(),req.name(),req.allowWrites()); }
     @GetMapping("/keys") public List<Map<String,Object>> list(Principal user,@RequestParam long databaseId) { return keys.list(user.getName(),databaseId); }
     @DeleteMapping("/keys/{id}") public Map<String,Object> revoke(Principal user,@PathVariable long id) { keys.revoke(user.getName(),id); return Map.of("message","Clave revocada."); }
+    public record ReportKeyRequest(@NotBlank @Size(max=100) String name) {}
+    @PostMapping("/report-keys") public Map<String,Object> createReportKey(Principal user,@Valid @RequestBody ReportKeyRequest req) { return keys.createReportKey(user.getName(),req.name().trim()); }
+    @GetMapping("/report-keys") public List<Map<String,Object>> reportKeys(Principal user) { return keys.listReportKeys(user.getName()); }
     @PostMapping("/query") public ResponseEntity<?> execute(@RequestHeader(value="X-API-Key",required=false) String key,@Valid @RequestBody QueryRequest req) {
         var grant=keys.authenticate(key,req.databaseId());
         if (!Boolean.TRUE.equals(protection.protection(()->grant.owner(),req.databaseId()).get("enabled"))) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Habilita el proxy de esta base. La API no ejecuta consultas sin inspección activa.");

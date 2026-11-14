@@ -1,0 +1,16 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: dbshield-backend
+    metrics_path: /actuator/prometheus
+    scrape_timeout: 10s
+    static_configs:
+      - targets: ["backend:9091"]
+
+  - job_name: dbshield-sql-proxy
+    metrics_path: /metrics
+    scrape_timeout: 5s
+    static_configs:
+      - targets: ["sql-proxy:9102"]

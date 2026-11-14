@@ -1,5 +1,5 @@
 package com.dbshield;
-import com.dbshield.application.service.ProxyRouteService;
+import com.dbshield.infrastructure.service.ProxyRouteService;
 import com.dbshield.infrastructure.adapter.out.persistence.DatabaseConnectionRepository;
 import com.dbshield.infrastructure.adapter.out.persistence.entity.DatabaseConnectionEntity;
 import com.fasterxml.jackson.databind.ObjectMapper;

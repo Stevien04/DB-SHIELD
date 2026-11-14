@@ -1,7 +1,7 @@
 package com.dbshield.infrastructure.adapter.in.web.controller;
 
-import com.dbshield.application.service.DatabaseAccessService;
-import com.dbshield.application.service.ProxyRouteService;
+import com.dbshield.infrastructure.service.DatabaseAccessService;
+import com.dbshield.infrastructure.service.ProxyRouteService;
 import com.dbshield.infrastructure.adapter.out.jdbc.PersistentClientDatabaseAdapter;
 import com.dbshield.infrastructure.adapter.out.jdbc.SelectedDatabaseConnection;
 import org.springframework.web.server.ResponseStatusException;

@@ -15,7 +15,7 @@ interface AuthContextType {
     token: string | null;
     role: string | null;
     login: (token: string, role: string) => void;
-    logout: () => void;
+    logout: (revokeRemote?: boolean) => Promise<boolean>;
     isDamLive: boolean;
     setIsDamLive: (live: boolean) => void;
     damEvents: DamEvent[];
@@ -38,16 +38,29 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
         localStorage.setItem('token', newToken); localStorage.setItem('role', newRole);
         setToken(newToken); setRole(newRole);
     };
-    const logout = () => {
+    const logout = async (revokeRemote = true): Promise<boolean> => {
+        const previousToken = localStorage.getItem('token');
+        if (revokeRemote && previousToken) {
+            try { await api.post('/auth/logout', {}, { headers: { Authorization: `Bearer ${previousToken}` } }); }
+            catch (error: any) {
+                if (error.response?.status !== 401) return false;
+            }
+        }
         localStorage.removeItem('token'); localStorage.removeItem('role');
         setToken(null); setRole(null); setIsDamLive(false);
         setDamEvents([]); setDamSelectedDb(''); setDamError(''); setDamLastUpdated('');
+        return true;
     };
+    useEffect(() => {
+        const expired = () => { void logout(false); };
+        window.addEventListener('dbshield:session-expired', expired);
+        return () => window.removeEventListener('dbshield:session-expired', expired);
+    }, []);
     useEffect(() => {
         setDamEvents(prev => prev.filter(event => String(event.databaseId) === damSelectedDb && event.source !== 'live'));
         setDamError(''); setDamLastUpdated('');
     }, [damSelectedDb]);
-    // Instantáneas reales; no se inventan consultas ni se conservan sesiones que ya terminaron.
+    // InstantÃ¡neas reales; no se inventan consultas ni se conservan sesiones que ya terminaron.
     useEffect(() => {
         let cancelled = false;
         let timer: ReturnType<typeof setTimeout> | undefined;
@@ -73,7 +86,7 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
                 timer = setTimeout(poll, 2000);
             } catch (error: any) {
                 if (cancelled) return;
-                setDamError(error.response?.data?.message || 'No se pudo consultar la base seleccionada. Revisa conexión y permisos.');
+                setDamError(error.response?.data?.message || 'No se pudo consultar la base seleccionada. Revisa conexiÃ³n y permisos.');
                 setIsDamLive(false);
                 setDamEvents(prev => prev.filter(event => event.source !== 'live'));
             }

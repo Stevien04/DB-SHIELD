@@ -22,30 +22,20 @@ import java.util.concurrent.ConcurrentHashMap;
 
 @Slf4j
 @Component
+@lombok.RequiredArgsConstructor
 public class DynamicJdbcAdapter implements ClientDatabasePort {
 
-    private final Map<Long, HikariDataSource> dataSources = new ConcurrentHashMap<>();
-
-    private HikariDataSource getDataSource(ClientDatabase db) {
-        return dataSources.computeIfAbsent(db.getId(), id -> {
-            HikariConfig config = new HikariConfig();
-            String url = db.getDbType() == DbType.POSTGRES 
-                ? "jdbc:postgresql://" + db.getHost() + ":" + db.getPort() + "/" + db.getDbName()
-                : "jdbc:mysql://" + db.getHost() + ":" + db.getPort() + "/" + db.getDbName();
-            
-            config.setJdbcUrl(url);
-            config.setUsername(db.getUsername());
-            config.setPassword(db.getEncryptedPassword());
-            config.setMaximumPoolSize(5);
-            config.setConnectionTimeout(3000);
-            return new HikariDataSource(config);
-        });
+    private final SelectedDatabaseConnection connector;
+    private String identifier(String value) {
+        if (value == null || !value.matches("[A-Za-z_][A-Za-z0-9_]*"))
+            throw new IllegalArgumentException("Configura un identificador de cuarentena válido");
+        return value;
     }
 
     @Override
     public List<String> extractTables(ClientDatabase db) {
         List<String> tables = new ArrayList<>();
-        try (Connection conn = getDataSource(db).getConnection()) {
+        try (Connection conn = connector.open(db)) {
             DatabaseMetaData metaData = conn.getMetaData();
             String schema = db.getDbType() == DbType.POSTGRES ? "public" : null;
             try (ResultSet rs = metaData.getTables(null, schema, "%", new String[]{"TABLE"})) {
@@ -62,7 +52,7 @@ public class DynamicJdbcAdapter implements ClientDatabasePort {
     @Override
     public Map<String, String> extractColumnsWithTypes(ClientDatabase db, String tableName) {
         Map<String, String> columns = new HashMap<>();
-        try (Connection conn = getDataSource(db).getConnection()) {
+        try (Connection conn = connector.open(db)) {
             DatabaseMetaData metaData = conn.getMetaData();
             String schema = db.getDbType() == DbType.POSTGRES ? "public" : null;
             try (ResultSet rs = metaData.getColumns(null, schema, tableName, "%")) {
@@ -78,27 +68,33 @@ public class DynamicJdbcAdapter implements ClientDatabasePort {
 
     @Override
     public void quarantineRecord(ClientDatabase db, String tableName, String pkColumn, String flagColumn, String pkValue) {
-        String query = String.format("UPDATE %s SET %s = TRUE WHERE %s = ?", tableName, flagColumn, pkColumn);
+        String query = String.format("UPDATE %s SET %s = TRUE WHERE %s = ?", identifier(tableName), identifier(flagColumn), identifier(pkColumn));
         executeUpdate(db, query, pkValue);
     }
 
     @Override
     public void restoreRecord(ClientDatabase db, String tableName, String pkColumn, String flagColumn, String pkValue) {
-        String query = String.format("UPDATE %s SET %s = FALSE WHERE %s = ?", tableName, flagColumn, pkColumn);
+        String query = String.format("UPDATE %s SET %s = FALSE WHERE %s = ?", identifier(tableName), identifier(flagColumn), identifier(pkColumn));
         executeUpdate(db, query, pkValue);
     }
 
     @Override
     public void deleteRecord(ClientDatabase db, String tableName, String pkColumn, String pkValue) {
-        String query = String.format("DELETE FROM %s WHERE %s = ?", tableName, pkColumn);
+        String query = String.format("DELETE FROM %s WHERE %s = ?", identifier(tableName), identifier(pkColumn));
         executeUpdate(db, query, pkValue);
     }
 
     private void executeUpdate(ClientDatabase db, String sql, String pkValue) {
-        try (Connection conn = getDataSource(db).getConnection();
+        try (Connection conn = connector.open(db);
              PreparedStatement ps = conn.prepareStatement(sql)) {
+            conn.setAutoCommit(false);
             ps.setObject(1, pkValue);
-            ps.executeUpdate();
+            ps.setQueryTimeout(5);
+            if (ps.executeUpdate() != 1) {
+                conn.rollback();
+                throw new IllegalStateException("Se esperaba modificar exactamente un registro");
+            }
+            conn.commit();
         } catch (Exception e) {
             log.error("Error ejecutando update JDBC", e);
             throw new RuntimeException(e);
@@ -111,9 +107,9 @@ public class DynamicJdbcAdapter implements ClientDatabasePort {
         if (db.getQuarantineTable() == null || db.getQuarantineFlagColumn() == null) return threats;
         
         String sql = String.format("SELECT %s FROM %s WHERE %s = TRUE", 
-            db.getQuarantinePkColumn(), db.getQuarantineTable(), db.getQuarantineFlagColumn());
+            identifier(db.getQuarantinePkColumn()), identifier(db.getQuarantineTable()), identifier(db.getQuarantineFlagColumn()));
             
-        try (Connection conn = getDataSource(db).getConnection();
+        try (Connection conn = connector.open(db);
              PreparedStatement ps = conn.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
             while (rs.next()) {
@@ -122,11 +118,12 @@ public class DynamicJdbcAdapter implements ClientDatabasePort {
                     .tableName(db.getQuarantineTable())
                     .recordPk(rs.getString(1))
                     .isQuarantined(true)
-                    .detectedAt(LocalDateTime.now()) // Estimado en vivo
+                    .threatType("Marcado en la base de origen")
                     .build());
             }
         } catch (Exception e) {
             log.error("Error consultando cuarentena en vivo", e);
+            throw new IllegalStateException("No se pudo consultar la cuarentena", e);
         }
         return threats;
     }

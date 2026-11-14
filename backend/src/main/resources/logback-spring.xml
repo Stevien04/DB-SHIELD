@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Logs de DB-Shield
+  - Consola: salida estándar (Docker la recoge con rotación 3 x 10 MiB, ver docker-compose.yml).
+  - Archivo: ${LOG_PATH}/dbshield.log con rotación diaria y por tamaño (10 MB), 14 días, máximo 200 MB.
+  - Memoria: últimos 1000 eventos para el panel Observabilidad (/api/v1/admin/observability/logs).
+  Cada línea incluye requestId (cabecera X-Request-Id) y el usuario autenticado.
+  Nunca se registran contraseñas, tokens ni sentencias SQL completas.
+-->
+<configuration>
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+    <springProperty scope="context" name="LOG_PATH" source="dbshield.logging.path" defaultValue="logs"/>
+    <springProperty scope="context" name="APP_NAME" source="spring.application.name" defaultValue="dbshield-backend"/>
+
+    <property name="PATTERN"
+              value="%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%thread] [req=%X{requestId:--}] [user=%X{user:--}] %logger{36} - %msg%n%wEx"/>
+
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder><pattern>${PATTERN}</pattern><charset>UTF-8</charset></encoder>
+    </appender>
+
+    <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_PATH}/dbshield.log</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_PATH}/dbshield.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>10MB</maxFileSize>
+            <maxHistory>14</maxHistory>
+            <totalSizeCap>200MB</totalSizeCap>
+        </rollingPolicy>
+        <encoder><pattern>${PATTERN}</pattern><charset>UTF-8</charset></encoder>
+    </appender>
+
+    <appender name="MEMORY" class="com.dbshield.infrastructure.observability.InMemoryLogAppender"/>
+
+    <logger name="dbshield.access" level="INFO"/>
+    <logger name="com.dbshield" level="INFO"/>
+
+    <springProfile name="test">
+        <root level="INFO">
+            <appender-ref ref="CONSOLE"/>
+            <appender-ref ref="MEMORY"/>
+        </root>
+    </springProfile>
+    <springProfile name="!test">
+        <root level="INFO">
+            <appender-ref ref="CONSOLE"/>
+            <appender-ref ref="FILE"/>
+            <appender-ref ref="MEMORY"/>
+        </root>
+    </springProfile>
+</configuration>

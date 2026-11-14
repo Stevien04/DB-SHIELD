@@ -63,3 +63,10 @@ dbshield-ssl-backend.jar
 dbshield-proxy-backend.jar
 dbshield-api-backend.jar
 dbshield-external-proxy-backend.jar
+# Diagnósticos y scripts de prueba temporales
+diag*.txt
+diagnostico.txt
+DIAG*.bat
+ARREGLAR.bat
+apply_neon_fixes.py
+search_iptables_src.py

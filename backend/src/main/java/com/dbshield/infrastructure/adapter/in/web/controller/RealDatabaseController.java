@@ -1,5 +1,5 @@
 package com.dbshield.infrastructure.adapter.in.web.controller;
-import com.dbshield.application.service.DatabaseAccessService;
+import com.dbshield.infrastructure.service.DatabaseAccessService;
 import com.dbshield.infrastructure.adapter.out.jdbc.PersistentClientDatabaseAdapter;
 import com.dbshield.infrastructure.adapter.out.jdbc.SelectedDatabaseConnection;
 import com.dbshield.infrastructure.adapter.out.persistence.DatabaseConnectionRepository;
@@ -63,7 +63,8 @@ public class RealDatabaseController {
             default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Motor de base de datos no válido.");
         };
         db.setName(request.name()); db.setHost(request.host()); db.setPort(request.port());
-        db.setType(type); db.setUsername(request.user());
+        // Espacios copiados por error al inicio o al final harían fallar la autenticación.
+        db.setType(type); db.setUsername(request.user().strip());
         if (request.pass() != null && !request.pass().isEmpty()) db.setEncryptedPassword(credentials.encrypt(request.pass()));
         if (db.getEncryptedPassword() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ingresa la contraseña de conexión.");
         if (request.sslEnabled() != null) db.setSslEnabled(request.sslEnabled());
@@ -78,13 +79,16 @@ public class RealDatabaseController {
         }
         if (!db.isSslEnabled()) { db.setSslCaPem(null); db.setSslCaName(null); }
     }
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(RealDatabaseController.class);
+
     private void test(DatabaseConnectionEntity db) {
         try (Connection connection = connector.openDirect(adapter.map(db))) {
             if (!connection.isValid(5)) throw new SQLException("Conexión no disponible");
         } catch (SQLException error) {
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, db.isSslEnabled()
-                ? "No se pudo conectar con SSL. Verifica el certificado CA del proveedor, el dominio exacto, puerto, nombre de base y credenciales."
-                : "No se pudo conectar a la base seleccionada. Verifica host, puerto, nombre y credenciales.");
+            String msg = error.getMessage();
+            log.warn("Fallo conexion a BD {} ({}:{}): {}", db.getName(), db.getHost(), db.getPort(), msg, error);
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, 
+                "Error al conectar con la base de datos: " + msg);
         }
     }
     private Map<String, Object> view(DatabaseConnectionEntity db) {

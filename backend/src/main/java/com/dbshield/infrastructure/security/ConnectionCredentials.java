@@ -11,7 +11,7 @@ import java.util.Base64;
 import java.util.Arrays;
 
 @Component
-public class ConnectionCredentials {
+public class ConnectionCredentials implements com.dbshield.application.port.out.SecretCipherPort {
     private final SecretKeySpec key;
     public ConnectionCredentials(@Value("${connections.secret:${jwt.secret}}") String secret) throws Exception {
         key = new SecretKeySpec(MessageDigest.getInstance("SHA-256").digest(secret.getBytes(StandardCharsets.UTF_8)), "AES");

@@ -1,64 +1,45 @@
 package com.dbshield.infrastructure.adapter.out.audit;
 
 import com.dbshield.application.port.out.AuditPort;
-import com.dbshield.infrastructure.adapter.out.persistence.AuditLogRepository;
+import com.dbshield.infrastructure.adapter.out.persistence.*;
 import com.dbshield.infrastructure.adapter.out.persistence.entity.AuditLogEntity;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.*;
+import java.time.*;
+import java.time.temporal.ChronoUnit;
+import java.util.Map;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.time.LocalDateTime;
-
-@Slf4j
-@Component
-@Primary
-@RequiredArgsConstructor
+@Slf4j @Component @Primary @RequiredArgsConstructor
 public class ImmutableAuditAdapter implements AuditPort {
-
     private final AuditLogRepository repository;
+    private final AuditChainHeadRepository heads;
+    private final ObjectMapper json;
 
-    @Override
-    public synchronized void logAdminAction(String username, String action, String details) {
+    /** A committed intent survives a later business rollback; callers must not swallow failures. */
+    @Override @Transactional(propagation=Propagation.REQUIRES_NEW)
+    public void logAdminAction(String username, String action, String details) {
         try {
-            LocalDateTime now = LocalDateTime.now();
-            String previousHash = repository.findTopByOrderByIdDesc()
-                    .map(AuditLogEntity::getHash)
-                    .orElse("0000000000000000000000000000000000000000000000000000000000000000"); // Genesis hash
-
-            String rawData = previousHash + username + action + details + now.toString();
-            String currentHash = generateSha256(rawData);
-
-            AuditLogEntity entity = new AuditLogEntity();
-            entity.setTimestamp(now);
-            entity.setUsername(username);
-            entity.setAction(action);
-            entity.setDetails(details);
-            entity.setPreviousHash(previousHash);
-            entity.setHash(currentHash);
-
-            repository.save(entity);
-            
-            // Syslog JSON format simulacin a stdout (Fase 6)
-            log.info("SYSLOG-JSON: {\"timestamp\":\"{}\", \"user\":\"{}\", \"action\":\"{}\", \"hash\":\"{}\"}", 
-                now, username, action, currentHash);
-                
-        } catch (Exception e) {
-            log.error("CRITICO: Fallo al guardar en la bitacora inmutable", e);
+            var head = heads.lockHead().orElseThrow(() -> new IllegalStateException("Falta migración de auditoría"));
+            var tail = repository.findTopByOrderByIdDesc();
+            if (tail.map(e -> e.getId() != head.getLastId() || !e.getHash().equals(head.getLastHash()))
+                    .orElse(head.getLastId() != 0)) throw new IllegalStateException("La cola de auditoría fue alterada");
+            AuditLogEntity entry = new AuditLogEntity();
+            entry.setTimestamp(LocalDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS));
+            entry.setUsername(username); entry.setAction(action); entry.setDetails(details);
+            entry.setHashVersion(2); entry.setPreviousHash(head.getLastHash());
+            entry.setHash(AuditHashes.hash(entry, json));
+            repository.saveAndFlush(entry);
+            head.setLastId(entry.getId()); head.setLastHash(entry.getHash());
+            heads.saveAndFlush(head);
+            log.info("AUDIT {}", json.writeValueAsString(Map.of("id",entry.getId(),"timestamp",entry.getTimestamp().toString(),
+                "user",username,"action",action,"hash",entry.getHash())));
+        } catch (Exception error) {
+            log.error("No se pudo confirmar la auditoría", error);
+            throw new AuditUnavailableException(error);
         }
-    }
-
-    private String generateSha256(String data) throws Exception {
-        MessageDigest digest = MessageDigest.getInstance("SHA-256");
-        byte[] hashBytes = digest.digest(data.getBytes(StandardCharsets.UTF_8));
-        StringBuilder hexString = new StringBuilder();
-        for (byte b : hashBytes) {
-            String hex = Integer.toHexString(0xff & b);
-            if (hex.length() == 1) hexString.append('0');
-            hexString.append(hex);
-        }
-        return hexString.toString();
     }
 }

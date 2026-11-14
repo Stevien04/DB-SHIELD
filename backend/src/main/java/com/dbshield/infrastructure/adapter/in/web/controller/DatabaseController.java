@@ -8,7 +8,7 @@ import java.util.Map;
 import java.util.HashMap;
 
 @RequestMapping("/api/v1/databases")
-@CrossOrigin("*")
+
 public class DatabaseController {
 
     @PostMapping("/test")

@@ -1,5 +1,5 @@
 package com.dbshield;
-import com.dbshield.application.service.DatabaseAccessService;
+import com.dbshield.infrastructure.service.DatabaseAccessService;
 import com.dbshield.domain.model.ClientDatabase;
 import com.dbshield.domain.model.DbType;
 import com.dbshield.infrastructure.adapter.in.web.controller.LiveDamController;

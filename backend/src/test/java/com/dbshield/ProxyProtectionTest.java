@@ -1,5 +1,5 @@
 package com.dbshield;
-import com.dbshield.application.service.DatabaseAccessService;
+import com.dbshield.infrastructure.service.DatabaseAccessService;
 import com.dbshield.infrastructure.adapter.in.web.controller.ProxyProtectionController;
 import com.dbshield.infrastructure.adapter.out.persistence.entity.DatabaseConnectionEntity;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -19,11 +19,11 @@ class ProxyProtectionTest {
         db.setId(7L); db.setName("defaultdb"); db.setHost("provider.example"); db.setPort(15873);
         db.setType("POSTGRES"); db.setUsername("avnadmin"); db.setSslEnabled(true); db.setProxyPort(15432);
         when(access.require("cliente", 7L, true)).thenReturn(db);
-        var controller = new ProxyProtectionController(access, new ObjectMapper(), mock(com.dbshield.application.service.ProxyRouteService.class), mock(com.dbshield.infrastructure.adapter.out.jdbc.PersistentClientDatabaseAdapter.class), mock(com.dbshield.infrastructure.adapter.out.jdbc.SelectedDatabaseConnection.class));
+        var controller = new ProxyProtectionController(access, new ObjectMapper(), mock(com.dbshield.infrastructure.service.ProxyRouteService.class), mock(com.dbshield.infrastructure.adapter.out.jdbc.PersistentClientDatabaseAdapter.class), mock(com.dbshield.infrastructure.adapter.out.jdbc.SelectedDatabaseConnection.class));
         ReflectionTestUtils.setField(controller, "eventsDir", directory.toString());
         ReflectionTestUtils.setField(controller, "publicHost", "31.220.88.80");
         ReflectionTestUtils.setField(controller, "internalHost", "sql-proxy");
-        String revision = com.dbshield.application.service.ProxyRouteService.revision(db);
+        String revision = com.dbshield.infrastructure.service.ProxyRouteService.revision(db);
         Files.writeString(directory.resolve("status.json"), "{\"timestamp\":"+Instant.now().getEpochSecond()+",\"routes\":{\"7\":{\"revision\":\""+revision+"\"}}}");
         Files.writeString(directory.resolve("blocked.jsonl"), "{\"database\":\"defaultdb\",\"connectionId\":7}\n{\"database\":\"defaultdb\",\"connectionId\":8}\n{\"database\":\"defaultdb\"}\n");
         var result = controller.protection(() -> "cliente", 7L);
@@ -38,7 +38,7 @@ class ProxyProtectionTest {
         var db = new DatabaseConnectionEntity();
         db.setId(1L); db.setName("tienda"); db.setHost("31.220.88.80"); db.setPort(5432); db.setType("POSTGRES");
         when(access.require("cliente", 1L, true)).thenReturn(db);
-        var controller = new ProxyProtectionController(access, new ObjectMapper(), mock(com.dbshield.application.service.ProxyRouteService.class), mock(com.dbshield.infrastructure.adapter.out.jdbc.PersistentClientDatabaseAdapter.class), mock(com.dbshield.infrastructure.adapter.out.jdbc.SelectedDatabaseConnection.class));
+        var controller = new ProxyProtectionController(access, new ObjectMapper(), mock(com.dbshield.infrastructure.service.ProxyRouteService.class), mock(com.dbshield.infrastructure.adapter.out.jdbc.PersistentClientDatabaseAdapter.class), mock(com.dbshield.infrastructure.adapter.out.jdbc.SelectedDatabaseConnection.class));
         ReflectionTestUtils.setField(controller, "eventsDir", directory.toString());
         ReflectionTestUtils.setField(controller, "publicHost", "31.220.88.80");
         ReflectionTestUtils.setField(controller, "internalHost", "sql-proxy");

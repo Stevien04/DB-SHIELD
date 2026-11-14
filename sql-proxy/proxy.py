@@ -9,16 +9,21 @@ import ssl
 from datetime import datetime, timezone
 from pathlib import Path
 from policy import inspect_sql
+from metrics import ProxyMetrics
 
 UPSTREAM = os.environ.get('UPSTREAM_HOST', 'internal-db')
 UPSTREAM_PORT = int(os.environ.get('UPSTREAM_PORT', '5432'))
 PORT = int(os.environ.get('LISTEN_PORT', '5432'))
+METRICS_PORT = int(os.environ.get('METRICS_PORT', '9102'))
 EVENTS = Path(os.environ.get('EVENTS_DIR', '/events'))
 MAX_PACKET = 4 * 1024 * 1024
 MAX_CLIENTS = 100
 CLIENTS = 0
 ROUTES = {}
 ROUTE_CLIENTS = {}
+METRICS = ProxyMetrics()
+METRICS.active_clients = lambda: CLIENTS
+METRICS.active_routes = lambda: len(ROUTES)
 
 def packet(kind, payload):
     return kind + struct.pack('!I', len(payload) + 4) + payload
@@ -35,12 +40,25 @@ async def frame(reader):
 
 def record(database, username, peer, reason, route=None):
     # Nunca persistir consultas, parámetros, tokens o contraseñas.
+    queue = EVENTS / 'pending-history'
+    queue.mkdir(parents=True, exist_ok=True)
+    if sum(1 for _ in queue.glob('*.json')) >= 10000:
+        raise OSError('Cola de historial llena; se detiene la consulta antes de reenviarla')
+    event = dict(id=str(uuid.uuid4()), database=database, username=username,
+                 origin=peer, rule=reason or '', decision='blocked' if reason else 'allowed',
+                 timestamp=datetime.now(timezone.utc).isoformat())
+    if route: event['connectionId'] = route['id']
+    temp = queue / (event['id'] + '.tmp')
+    with temp.open('w', encoding='utf-8') as output:
+        output.write(json.dumps(event, ensure_ascii=True))
+        output.flush()
+        os.fsync(output.fileno())
+    temp.replace(queue / (event['id'] + '.json'))
+    if not reason:
+        return
     path = EVENTS / 'blocked.jsonl'
     if path.exists() and path.stat().st_size > 5 * 1024 * 1024:
         path.replace(EVENTS / 'blocked.previous.jsonl')
-    event = dict(id=str(uuid.uuid4()), database=database, username=username,
-                 origin=peer, rule=reason, timestamp=datetime.now(timezone.utc).isoformat())
-    if route: event['connectionId'] = route['id']
     with path.open('a', encoding='utf-8') as output:
         output.write(json.dumps(event, ensure_ascii=True) + '\n')
 
@@ -140,7 +158,10 @@ async def serve(reader, writer, route=None, tls=None):
                     # de transacción reales. Ningún byte de SQL rechazado llega a PostgreSQL.
                     replacement = b'DBSHIELD BLOCKED POLICY'
                     payload = replacement + b'\0' if kind == b'Q' else name + b'\0' + replacement + b'\0' + types
-                    record(database, username, peer, reason, route)
+                # Contar la decision antes del I/O de auditoria; ante un error de
+                # persistencia el proxy sigue fallando cerrado sin reenviar SQL.
+                METRICS.inspect(reason)
+                record(database, username, peer, reason, route)
                 response.clear(); response_error = False; pending = kind
                 upstream_writer.write(packet(kind, payload))
                 # ParseComplete puede quedar en el búfer del servidor hasta Flush.
@@ -215,9 +236,11 @@ async def reconcile_routes():
 async def main():
     EVENTS.mkdir(parents=True, exist_ok=True)
     server = await asyncio.start_server(serve, '0.0.0.0', PORT, limit=MAX_PACKET)
+    metrics_server = await asyncio.start_server(METRICS.http_handler, '0.0.0.0', METRICS_PORT, limit=2048)
     asyncio.create_task(heartbeat())
     asyncio.create_task(reconcile_routes())
     print('DB-Shield PostgreSQL proxy iniciado; política activa.', flush=True)
-    async with server: await server.serve_forever()
+    async with server, metrics_server:
+        await asyncio.gather(server.serve_forever(), metrics_server.serve_forever())
 
 if __name__ == '__main__': asyncio.run(main())

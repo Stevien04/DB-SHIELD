@@ -44,7 +44,15 @@ export default function Login() {
             login(data.token, data.role);
             navigate('/');
         } catch (error: any) {
-            if (error.response?.data?.message === "THREAT_DETECTED") { setErrorMsg("¡ATAQUE BLOQUEADO! WAF interceptó intento de Inyección SQL."); } else { setErrorMsg("Credenciales inválidas"); }
+            if (error.response?.status === 429) {
+                const seconds = Number(error.response?.data?.retryAfterSeconds || 0);
+                const minutes = seconds > 0 ? ` Espera aproximadamente ${Math.ceil(seconds / 60)} minuto(s).` : '';
+                setErrorMsg(`Demasiados intentos de acceso.${minutes}`);
+            } else if (error.response?.status === 503) {
+                setErrorMsg('La autenticación está temporalmente no disponible. Intenta nuevamente más tarde.');
+            } else if (error.response?.data?.message === "THREAT_DETECTED") {
+                setErrorMsg("¡ATAQUE BLOQUEADO! WAF interceptó intento de Inyección SQL.");
+            } else { setErrorMsg("Credenciales inválidas"); }
         }
     };
 
