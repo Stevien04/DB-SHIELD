@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, AlertTriangle, ExternalLink, Send, Trash2, BookOpen } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, ExternalLink, Send, Trash2 } from 'lucide-react';
 import api from '../services/api';
 
 // Integración con Jira Cloud: los ataques bloqueados y los registros en cuarentena se convierten en tickets.
@@ -125,21 +125,5 @@ export default function Jira() {
                 </tr>)}</tbody>
             </table> : <p style={{ color: '#94a3b8' }}>Aún no hay tickets. Usa “Enviar ticket de prueba” o espera al próximo ataque bloqueado (se revisa cada minuto).</p>}
         </div>}
-
-        <a
-            href="/Guia_Jira_DB-Shield.pdf"
-            target="_blank"
-            rel="noopener noreferrer"
-            title="Guía: cómo conectar Jira a DB-Shield"
-            style={{
-                position: 'fixed', right: 24, bottom: 24, zIndex: 50,
-                display: 'flex', alignItems: 'center', gap: 9,
-                background: '#0052cc', color: '#fff',
-                padding: '12px 18px', borderRadius: 999,
-                boxShadow: '0 6px 18px rgba(15,23,42,.28)',
-                textDecoration: 'none', fontWeight: 700, fontSize: 14
-            }}>
-            <BookOpen size={18} /> Guía: conectar Jira
-        </a>
     </div>;
 }

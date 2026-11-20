@@ -75,24 +75,14 @@ export default function PowerBI() {
                 <td>{k.activa && <button disabled={busy} onClick={() => revoke(k.id)}>Revocar</button>}</td></tr>)}</tbody></table></div>}
 
         <div className="bi-card">
-            <h3>2. Conecta Power BI Desktop (forma fácil, sin código)</h3>
+            <h3>2. Conecta Power BI Desktop</h3>
             <ol className="bi-steps">
-                <li>En Power BI Desktop: <b>Obtener datos → Web</b> y marca la opción <b>Avanzadas</b>.</li>
-                <li>En <b>Partes de la dirección URL</b> pega: <code>{base}/api/v1/reports/bloqueos</code></li>
-                <li>En <b>Parámetros de encabezado HTTP de solicitud</b> agrega uno: nombre <code>X-API-Key</code>, valor = tu clave <code>dbr_…</code>.</li>
-                <li>Pulsa <b>Aceptar</b> → cuando pida credenciales elige <b>Anónimo</b> → <b>Conectar</b> → <b>Cargar</b>.</li>
-                <li>Para otra tabla, repite cambiando el final de la URL: <code>resumen-diario</code>, <code>conexiones</code>, <code>cuarentena</code>, <code>actividad</code>.</li>
+                <li><button onClick={download}>Descargar plantilla Power Query (.pq)</button></li>
+                <li>En Power BI Desktop: <b>Transformar datos → Nueva consulta → Consulta en blanco → Editor avanzado</b>. Pega cada bloque del archivo y usa el nombre indicado.</li>
+                <li>En el parámetro <b>DBShieldClave</b> pega tu clave <code>dbr_…</code>.</li>
+                <li>Cuando pida credenciales del origen web, elige <b>Anónimo</b> (la clave viaja en la cabecera X-API-Key por HTTPS).</li>
+                <li>Opcional: agrega las <a href="/powerbi/medidas.dax" download>medidas DAX sugeridas</a> (Modelado → Nueva medida).</li>
             </ol>
-            <p style={{ color: '#64748b' }}>Así no escribes nada de código y la tabla entra directo. La clave viaja en la cabecera X-API-Key por HTTPS.</p>
-            <details style={{ marginTop: 8 }}>
-                <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Opción avanzada: cargar todas las tablas de una vez (plantilla)</summary>
-                <ol className="bi-steps" style={{ marginTop: 8 }}>
-                    <li><button onClick={download}>Descargar plantilla Power Query (.pq)</button></li>
-                    <li>En Power BI Desktop: <b>Transformar datos → Nueva consulta → Consulta en blanco → Editor avanzado</b>. Pega cada bloque del archivo y usa el nombre indicado.</li>
-                    <li>En el parámetro <b>DBShieldClave</b> pega tu clave <code>dbr_…</code>. Cuando pida credenciales del origen web, elige <b>Anónimo</b>.</li>
-                </ol>
-            </details>
-            <p style={{ marginTop: 8 }}>Opcional: agrega las <a href="/powerbi/medidas.dax" download>medidas DAX sugeridas</a> (Modelado → Nueva medida).</p>
             <p style={{ color: '#b45309' }}>No uses “Publicar en la web”: el informe quedaría público. Antes de compartir un .pbix o .pbit, borra la clave del parámetro.</p>
         </div>
 

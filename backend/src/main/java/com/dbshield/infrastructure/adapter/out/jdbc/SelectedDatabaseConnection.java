@@ -42,8 +42,6 @@ public class SelectedDatabaseConnection {
             properties.setProperty("sslmode", "verify-full");
             properties.setProperty("sslfactory", "com.dbshield.infrastructure.security.ImportedCaSslFactory");
             if (db.getSslCaPem() != null) properties.setProperty("dbshield.ssl.ca", db.getSslCaPem());
-        } else if (db.getDbType() == DbType.POSTGRES) {
-            properties.setProperty("sslmode", "prefer");
         }
         return DriverManager.getConnection(url, properties);
     }

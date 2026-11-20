@@ -42,7 +42,7 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:?Configura DB_PASSWORD en .env}
       SPRING_DATASOURCE_DRIVER_CLASS_NAME: org.postgresql.Driver
       JWT_SECRET: ${JWT_SECRET:?Configura JWT_SECRET en .env}
-      DBSHIELD_ALLOWED_ORIGINS: ${DBSHIELD_ALLOWED_ORIGINS:-http://localhost,http://localhost:80,http://localhost:5173,http://127.0.0.1:5173,http://31.220.88.80,https://31.220.88.80,http://db-shield.lat,https://db-shield.lat,http://www.db-shield.lat,https://www.db-shield.lat}
+      DBSHIELD_ALLOWED_ORIGINS: ${DBSHIELD_ALLOWED_ORIGINS:-http://localhost,http://localhost:80,http://localhost:5173,http://127.0.0.1:5173}
       DBSHIELD_REDIS_ENABLED: "true"
       DBSHIELD_REDIS_MAX_ATTEMPTS: ${DBSHIELD_REDIS_MAX_ATTEMPTS:-5}
       DBSHIELD_REDIS_WINDOW_SECONDS: ${DBSHIELD_REDIS_WINDOW_SECONDS:-600}

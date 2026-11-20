@@ -79,16 +79,13 @@ public class RealDatabaseController {
         }
         if (!db.isSslEnabled()) { db.setSslCaPem(null); db.setSslCaName(null); }
     }
-    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(RealDatabaseController.class);
-
     private void test(DatabaseConnectionEntity db) {
         try (Connection connection = connector.openDirect(adapter.map(db))) {
             if (!connection.isValid(5)) throw new SQLException("Conexión no disponible");
         } catch (SQLException error) {
-            String msg = error.getMessage();
-            log.warn("Fallo conexion a BD {} ({}:{}): {}", db.getName(), db.getHost(), db.getPort(), msg, error);
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, 
-                "Error al conectar con la base de datos: " + msg);
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, db.isSslEnabled()
+                ? "No se pudo conectar con SSL. Verifica el certificado CA del proveedor, el dominio exacto, puerto, nombre de base y credenciales."
+                : "No se pudo conectar a la base seleccionada. Verifica host, puerto, nombre y credenciales.");
         }
     }
     private Map<String, Object> view(DatabaseConnectionEntity db) {
