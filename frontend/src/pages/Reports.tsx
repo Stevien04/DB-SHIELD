@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BarChart3, RefreshCw, ShieldCheck, ShieldAlert, Database, Lock } from 'lucide-react';
+import { BarChart3, RefreshCw, ShieldCheck, ShieldAlert, Database, Lock, BookOpen } from 'lucide-react';
 import api from '../services/api';
+import { useAuth } from '../context/AuthContext';
+import PowerBIDashboards from './PowerBIDashboards';
 
 // Reporte genérico de DB-Shield. Los datos vienen filtrados por el usuario desde /report-panel.
 type Item = { nombre: string; total: number };
@@ -74,9 +76,14 @@ function Hours({ data }: { data: number[] }) {
 
 export default function Reports() {
     const navigate = useNavigate();
+    const { role } = useAuth();
+    const isAdmin = role === 'ADMIN_DBA' || role === 'ROLE_ADMIN_DBA';
     const [data, setData] = useState<Panel | null>(null);
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
+    // Si el usuario tiene un dashboard de Power BI embebido, ese reemplaza al reporte estándar.
+    const [hasDashboard, setHasDashboard] = useState(false);
+    const [showStandard, setShowStandard] = useState(false);
 
     const load = async () => {
         setLoading(true); setError('');
@@ -84,7 +91,10 @@ export default function Reports() {
         catch { setError('No se pudo cargar el reporte.'); }
         finally { setLoading(false); }
     };
-    useEffect(() => { load(); }, []);
+    useEffect(() => {
+        load();
+        api.get<any[]>('/powerbi/dashboards').then(({ data }) => setHasDashboard(data.length > 0)).catch(() => { });
+    }, []);
 
     const k = data?.kpis;
     const diff = k ? k.ataques_7_dias - k.ataques_7_dias_anterior : 0;
@@ -127,6 +137,15 @@ export default function Reports() {
 
         {error && <p role="alert" style={{ color: '#dc2626' }}>{error}</p>}
 
+        {hasDashboard && !showStandard ? <div className="rp-card" style={{ marginTop: 16 }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
+                <button className="rp-btn rp-ghost" onClick={() => setShowStandard(true)}>Ver reporte estándar de DB-Shield</button>
+            </div>
+            <PowerBIDashboards />
+        </div> : <>
+        {hasDashboard && <div style={{ textAlign: 'right', marginBottom: 12 }}>
+            <button className="rp-btn rp-pbi" onClick={() => setShowStandard(false)}><BarChart3 size={16} /> Ver mi dashboard de Power BI</button>
+        </div>}
         {k && <>
             <div className="rp-grid">
                 <Kpi icon={<ShieldAlert size={18} />} label="Ataques bloqueados hoy" value={k.ataques_hoy} tone={k.ataques_hoy ? '#dc2626' : '#172033'} />
@@ -165,5 +184,22 @@ export default function Reports() {
                 </table> : <p className="rp-empty">Todavía no hay ataques bloqueados. Activa el proxy en tus bases para empezar a registrarlos.</p>}
             </div>
         </>}
+        </>}
+
+        {!isAdmin && <a
+            href="/Guia_PowerBI_DB-Shield.pdf"
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Guía: cómo conectar tu Power BI a DB-Shield"
+            style={{
+                position: 'fixed', right: 24, bottom: 24, zIndex: 50,
+                display: 'flex', alignItems: 'center', gap: 9,
+                background: '#f2c811', color: '#172033',
+                padding: '12px 18px', borderRadius: 999,
+                boxShadow: '0 6px 18px rgba(15,23,42,.28)',
+                textDecoration: 'none', fontWeight: 700, fontSize: 14
+            }}>
+            <BookOpen size={18} /> Guía: conectar Power BI
+        </a>}
     </div>;
 }
