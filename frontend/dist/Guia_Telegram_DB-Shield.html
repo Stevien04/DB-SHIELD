@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guía: conectar Telegram a DB-Shield</title>
+<style>
+  :root { --azul:#0052cc; --tg:#229ED9; --texto:#172033; --suave:#64748b; --borde:#e2e8f0; --fondo:#f8fafc; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--texto); background:var(--fondo); line-height:1.55; }
+  header { background: linear-gradient(180deg, #020024 0%, #090979 100%); color:#fff; padding:36px 24px; }
+  header .wrap { max-width:860px; margin:0 auto; }
+  header h1 { margin:0 0 6px; font-size:1.9rem; }
+  header p { margin:0; color:#bae6fd; }
+  main { max-width:860px; margin:0 auto; padding:24px 16px 64px; }
+  nav.indice { background:#fff; border-radius:12px; padding:16px 20px; box-shadow:0 1px 2px rgba(15,23,42,.06); }
+  nav.indice ol { margin:8px 0 0; padding-left:22px; columns:2; column-gap:32px; }
+  section { background:#fff; border-radius:12px; padding:20px 22px; margin:18px 0; box-shadow:0 1px 2px rgba(15,23,42,.06); break-inside:avoid; }
+  section h2 { margin:0 0 10px; font-size:1.2rem; display:flex; gap:10px; align-items:center; }
+  .n { display:inline-flex; width:30px; height:30px; border-radius:50%; background:var(--azul); color:#fff; align-items:center; justify-content:center; font-size:.95rem; flex:none; }
+  .nota { border-left:4px solid var(--tg); background:#f0f9ff; padding:10px 14px; border-radius:8px; margin:12px 0; }
+  .alerta { border-left:4px solid #d97706; background:#fffbeb; padding:10px 14px; border-radius:8px; margin:12px 0; }
+  .admin { border:2px dashed #94a3b8; }
+  code, kbd { font-family: ui-monospace, Consolas, monospace; background:#f1f5f9; padding:1px 6px; border-radius:6px; font-size:.92em; }
+  table { width:100%; border-collapse:collapse; font-size:.95rem; }
+  th, td { text-align:left; padding:8px; border-bottom:1px solid var(--borde); vertical-align:top; }
+  .boton { display:inline-block; background:var(--tg); color:#fff; padding:2px 10px; border-radius:6px; font-weight:600; font-size:.9em; }
+  .boton.azul { background:var(--azul); } .boton.rojo { background:#fee2e2; color:#b91c1c; }
+  footer { text-align:center; color:var(--suave); font-size:.85rem; }
+  @media (max-width:640px) { nav.indice ol { columns:1; } header h1 { font-size:1.5rem; } }
+  @media print { body { background:#fff; } section, nav.indice { box-shadow:none; border:1px solid var(--borde); } header { -webkit-print-color-adjust:exact; print-color-adjust:exact; } }
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <h1>Guía: conectar Telegram a DB-Shield</h1>
+  <p>Recibe en tu celular las alertas de tu cuenta y de las bases de datos bajo tu responsabilidad.</p>
+</div></header>
+<main>
+  <nav class="indice" aria-label="Contenido">
+    <strong>Contenido</strong>
+    <ol>
+      <li><a href="#bot">Encontrar el bot oficial</a></li>
+      <li><a href="#abrir">Abrir la conversación</a></li>
+      <li><a href="#conectar">Conectar mi Telegram</a></li>
+      <li><a href="#enlace">Usar el enlace o código</a></li>
+      <li><a href="#confirmar">Confirmar la vinculación</a></li>
+      <li><a href="#prueba">Enviar una notificación de prueba</a></li>
+      <li><a href="#recepcion">Verificar la recepción</a></li>
+      <li><a href="#desvincular">Desvincular la cuenta</a></li>
+      <li><a href="#errores">Solución de errores frecuentes</a></li>
+      <li><a href="#privacidad">Protege tus datos</a></li>
+      <li><a href="#admin">Para el administrador</a></li>
+    </ol>
+  </nav>
+
+  <section>
+    <h2>¿Qué alertas recibiré?</h2>
+    <table>
+      <tr><th>Evento</th><th>Quién lo recibe</th></tr>
+      <tr><td>Intentos fallidos de acceso a tu cuenta</td><td>Tú (y el administrador)</td></tr>
+      <tr><td>Consulta peligrosa bloqueada por el proxy en una de tus bases</td><td>El propietario, los responsables asignados y el administrador</td></tr>
+      <tr><td>Registro aislado en cuarentena en una de tus bases</td><td>El propietario y los responsables asignados</td></tr>
+      <tr><td>Errores generales o eventos sin usuario identificable</td><td>Solo el administrador</td></tr>
+    </table>
+    <div class="nota">No necesitas crear un bot ni usar BotFather. DB-Shield tiene <b>un único bot oficial</b> para todos los usuarios.</div>
+  </section>
+
+  <section id="bot">
+    <h2><span class="n">1</span> Encontrar el bot oficial de DB-Shield</h2>
+    <p>Instala Telegram en tu celular o computadora e inicia sesión. El nombre del bot oficial aparece en DB-Shield, en <b>Notificaciones → Telegram</b>, después de pulsar <span class="boton">Conectar mi Telegram</span> (por ejemplo, <code>@DBShieldBot</code>).</p>
+    <div class="alerta">Usa solo el enlace que te muestra DB-Shield. No busques el bot por nombre en Telegram: podrías encontrar imitaciones.</div>
+  </section>
+
+  <section id="abrir">
+    <h2><span class="n">2</span> Abrir la conversación con el bot</h2>
+    <p>El bot solo puede escribirte después de que tú inicies la conversación. Por eso la vinculación siempre empieza desde el enlace de DB-Shield, que abre el chat privado con el bot.</p>
+  </section>
+
+  <section id="conectar">
+    <h2><span class="n">3</span> Seleccionar «Conectar mi Telegram»</h2>
+    <ol>
+      <li>Inicia sesión en DB-Shield con tu usuario.</li>
+      <li>En el menú lateral entra a <b>Notificaciones</b> y elige la pestaña <b>Telegram</b>.</li>
+      <li>Pulsa <span class="boton">Conectar mi Telegram</span>.</li>
+    </ol>
+    <p>Si el botón no está disponible, el administrador todavía no configuró el bot oficial: avísale.</p>
+  </section>
+
+  <section id="enlace">
+    <h2><span class="n">4</span> Usar el enlace o código temporal</h2>
+    <ol>
+      <li>Pulsa <span class="boton">Abrir Telegram</span>. Se abrirá el chat con el bot oficial.</li>
+      <li>En Telegram pulsa <b>Iniciar</b> (o <b>Start</b>).</li>
+      <li>Si el botón no aparece, copia y envía al bot el mensaje que muestra DB-Shield: <code>/start TU_CÓDIGO</code>.</li>
+    </ol>
+    <div class="nota">El enlace es <b>personal</b>, sirve <b>una sola vez</b> y <b>vence a los 10 minutos</b>. Si generas otro, el anterior deja de funcionar.</div>
+  </section>
+
+  <section id="confirmar">
+    <h2><span class="n">5</span> Confirmar que la cuenta quedó vinculada</h2>
+    <p>El bot responderá <b>«✅ Cuenta vinculada»</b> con el nombre de tu usuario de DB-Shield. Vuelve a DB-Shield: en unos segundos la página mostrará <b>Telegram conectado</b>, tu usuario de Telegram y el chat verificado (solo con los últimos dígitos).</p>
+  </section>
+
+  <section id="prueba">
+    <h2><span class="n">6</span> Enviar una notificación de prueba</h2>
+    <p>En <b>Notificaciones → Telegram</b> pulsa <span class="boton azul">Enviar notificación de prueba</span>.</p>
+  </section>
+
+  <section id="recepcion">
+    <h2><span class="n">7</span> Verificar la recepción</h2>
+    <p>Deberías recibir el mensaje <b>«Notificación de prueba»</b> en Telegram. También aparecerá en la tabla <b>Mis notificaciones recientes</b> con estado <b>Enviada</b>. Si el estado es <b>Fallida</b>, revisa la sección de errores.</p>
+    <p>En <b>Preferencias</b> puedes elegir si quieres recibir las alertas de tu cuenta, las de tus bases o ambas.</p>
+  </section>
+
+  <section id="desvincular">
+    <h2><span class="n">8</span> Desvincular la cuenta</h2>
+    <p>Pulsa <span class="boton rojo">Desvincular Telegram</span> y confirma. DB-Shield deja de enviarte mensajes de inmediato. Si cambias de celular o de cuenta de Telegram, desvincula y vuelve a conectar.</p>
+  </section>
+
+  <section id="errores">
+    <h2><span class="n">9</span> Solución de errores frecuentes</h2>
+    <table>
+      <tr><th>Mensaje o síntoma</th><th>Solución</th></tr>
+      <tr><td>«El enlace de vinculación no es válido, ya se usó o expiró»</td><td>Vuelve a pulsar <b>Conectar mi Telegram</b> y usa el enlace nuevo antes de 10 minutos.</td></tr>
+      <tr><td>«Este Telegram ya está vinculado a otra cuenta»</td><td>Cada Telegram se vincula a una sola cuenta de DB-Shield. Desvincúlalo primero desde la otra cuenta.</td></tr>
+      <tr><td>«La vinculación solo funciona en un chat privado»</td><td>No uses grupos ni canales: abre el enlace en el chat privado con el bot.</td></tr>
+      <tr><td>La página no cambia a «Telegram conectado»</td><td>Comprueba que pulsaste <b>Iniciar</b> en Telegram y espera unos segundos. Si pasaron 10 minutos, genera un enlace nuevo.</td></tr>
+      <tr><td>La prueba falla: «Bloqueaste al bot o borraste el chat»</td><td>Desbloquea el bot en Telegram, abre el chat y pulsa <b>Iniciar</b>; luego repite la prueba.</td></tr>
+      <tr><td>«El bot oficial aún no está configurado»</td><td>Contacta al administrador de DB-Shield.</td></tr>
+    </table>
+  </section>
+
+  <section id="privacidad">
+    <h2>🔒 Protege tus datos</h2>
+    <ul>
+      <li>No compartas el enlace ni el código de vinculación: quien lo use antes que tú vincularía su Telegram a tu cuenta. Si sospechas algo, desvincula y genera uno nuevo.</li>
+      <li>DB-Shield nunca te pedirá tu contraseña, tokens ni códigos por Telegram. El bot no hace preguntas.</li>
+      <li>Las alertas no incluyen contraseñas ni el texto de las consultas SQL; aun así, protege tu celular con bloqueo de pantalla.</li>
+      <li>No reenvíes las alertas a grupos públicos: contienen nombres de bases y direcciones de origen.</li>
+    </ul>
+  </section>
+
+  <section id="admin" class="admin">
+    <h2>🛠️ Para el administrador: configurar el bot oficial</h2>
+    <p>Solo el administrador realiza estos pasos, una única vez para toda la organización:</p>
+    <ol>
+      <li>En Telegram, habla con <code>@BotFather</code>, envía <code>/newbot</code> y elige un nombre y un usuario (por ejemplo <code>DBShieldBot</code>). Guarda el token que te entrega.</li>
+      <li>En el servidor, en el archivo <code>.env</code> (nunca en el frontend ni en el repositorio):
+        <br><code>TELEGRAM_BOT_TOKEN=&lt;token&gt;</code>
+        <br><code>TELEGRAM_BOT_USERNAME=DBShieldBot</code> (opcional; si se omite se consulta a Telegram)
+        <br><code>TELEGRAM_CHAT_ID=&lt;chat del administrador&gt;</code> (chat que recibe las alertas críticas y generales)
+        <br><code>DBSHIELD_TELEGRAM_COMMANDS_ENABLED=true</code> (necesario para que el bot reciba las vinculaciones)</li>
+      <li>Reinicia el backend: <code>docker compose up -d backend</code>.</li>
+      <li>En <b>Notificaciones → Telegram → Administración</b> comprueba que la integración global esté activa y envía un mensaje de prueba al chat administrativo.</li>
+      <li>En <b>Responsables de bases de datos</b> asigna qué usuarios, además del propietario, reciben los incidentes de cada base.</li>
+      <li>Revisa el <b>Historial de notificaciones y errores</b> para ver los envíos fallidos.</li>
+    </ol>
+    <div class="alerta">El token del bot da control total sobre él. Si se filtra, revócalo en BotFather con <code>/revoke</code>, actualiza <code>TELEGRAM_BOT_TOKEN</code> y reinicia el backend. No configures webhooks para este bot: DB-Shield recibe los mensajes por consulta periódica (long polling) y un webhook lo bloquearía.</div>
+  </section>
+
+  <footer>DB-Shield · Universidad Privada de Tacna · Puedes imprimir esta guía o guardarla como PDF desde el navegador.</footer>
+</main>
+</body>
+</html>

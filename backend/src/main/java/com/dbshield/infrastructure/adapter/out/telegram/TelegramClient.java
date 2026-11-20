@@ -89,6 +89,18 @@ public class TelegramClient {
         }
     }
 
+    /** Nombre público del bot (sin @), para construir el enlace t.me/&lt;bot&gt;. */
+    public String getBotUsername() throws TelegramException {
+        try {
+            JsonNode response = call("getMe", Map.of(), Duration.ofSeconds(10));
+            if (!response.path("ok").asBoolean(false))
+                throw new TelegramException(describe(response), response.path("error_code").asInt(0));
+            return response.path("result").path("username").asText("");
+        } catch (IOException networkError) {
+            throw new TelegramException("Sin conexión con Telegram: " + sanitize(networkError.getMessage()), 0);
+        }
+    }
+
     private JsonNode call(String method, Map<String, Object> body, Duration timeout) throws IOException, TelegramException {
         HttpRequest request = HttpRequest.newBuilder(URI.create(settings.apiBaseUrl() + "/bot" + settings.botToken() + "/" + method))
                 .timeout(timeout)

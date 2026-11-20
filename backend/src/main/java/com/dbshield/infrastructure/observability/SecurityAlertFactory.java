@@ -37,6 +37,21 @@ public final class SecurityAlertFactory {
                 .detail("Acción", "La consulta NO llegó a la base de datos")
                 .occurredAt(event.getTimestamp())
                 .dedupKey("PROXY_BLOCKED|" + event.getConnectionId() + "|" + event.getDatabaseUser() + "|" + rule)
+                .connectionId(event.getConnectionId())
+                .build();
+    }
+
+    /** Registro aislado en cuarentena: incidente de la base, dirigido a sus responsables. */
+    public static SecurityAlert quarantined(com.dbshield.domain.model.Threat threat, String connectionName) {
+        return SecurityAlert.builder("QUARANTINE", Severity.WARNING, "Registro sospechoso en cuarentena")
+                .detail("Conexión", connectionName)
+                .detail("Tabla", threat.getTableName())
+                .detail("Registro", threat.getRecordPk())
+                .detail("Amenaza", threat.getThreatType())
+                .detail("Acción", "Revisa DB-Shield → Cuarentena y elige Restaurar o Depurar")
+                .occurredAt(Instant.now())
+                .dedupKey("QUARANTINE|" + threat.getClientDatabaseId() + "|" + threat.getRecordPk())
+                .connectionId(threat.getClientDatabaseId())
                 .build();
     }
 
@@ -58,6 +73,8 @@ public final class SecurityAlertFactory {
                 .detail("Desbloqueo en", Math.max(1, retryAfterSeconds / 60) + " min aprox.")
                 .occurredAt(Instant.now())
                 .dedupKey("LOGIN_BRUTE_FORCE|" + username + "|" + sourceAddress)
+                // Cuenta atacada (no el atacante). El enrutador solo la usa si existe exactamente.
+                .subjectUser(username)
                 .build();
     }
 }

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Outlet, Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { ShieldCheck, LogOut, Database, AlertOctagon, Activity, FileText, PieChart, Network, UserCircle, Send, Gauge, BarChart3, Bell } from 'lucide-react';
+import { ShieldCheck, LogOut, Database, AlertOctagon, Activity, FileText, PieChart, Network, UserCircle, Gauge, BarChart3, Bell } from 'lucide-react';
 
 export default function Layout() {
     const { role, logout } = useAuth();
@@ -24,9 +24,8 @@ export default function Layout() {
             { path: '/admin/dbs', label: 'Base de Datos', icon: <Database size={22} /> },
             { path: '/dashboard', label: 'Dashboard', icon: <PieChart size={22} /> },
             { path: '/proxy', label: 'Proxy / API', icon: <Network size={22} /> },
-            { path: '/jira', label: 'Notificaciones', icon: <Bell size={22} /> },
+            { path: '/notificaciones', label: 'Notificaciones', icon: <Bell size={22} /> },
             { path: '/reports', label: 'Reportes', icon: <BarChart3 size={22} /> },
-            { path: '/admin/telegram', label: 'Telegram', icon: <Send size={22} /> },
             { path: '/admin/observability', label: 'Observabilidad', icon: <Gauge size={22} /> }
         ];
     } else {
@@ -35,7 +34,7 @@ export default function Layout() {
             { path: '/quarantine', label: 'Cuarentena', icon: <AlertOctagon size={22} /> },
             { path: '/dam', label: 'DAM Monitor', icon: <Activity size={22} /> },
             { path: '/proxy', label: 'Proxy / API', icon: <Network size={22} /> },
-            { path: '/jira', label: 'Notificaciones', icon: <Bell size={22} /> },
+            { path: '/notificaciones', label: 'Notificaciones', icon: <Bell size={22} /> },
             { path: '/reports', label: 'Reportes', icon: <BarChart3 size={22} /> },
         ];
     }
@@ -79,7 +78,7 @@ export default function Layout() {
                 {logoutError && <p role="alert" style={{ padding: 12, color: "#fecaca", fontSize: 12 }}>{logoutError}</p>}
                 <nav style={{ display: 'flex', flexDirection: 'column', flex: 1, marginTop: '1rem' }}>
                     {menuItems.map(item => {
-                        const isActive = location.pathname === item.path || (item.path === '/admin/dbs' && location.pathname === '/admin/connections') || (item.path === '/reports' && location.pathname.startsWith('/reports/')) || (item.path === '/proxy' && location.pathname === '/integration');
+                        const isActive = location.pathname === item.path || (item.path === '/admin/dbs' && location.pathname === '/admin/connections') || (item.path === '/reports' && location.pathname.startsWith('/reports/')) || (item.path === '/proxy' && location.pathname === '/integration') || (item.path === '/notificaciones' && (location.pathname.startsWith('/notificaciones/') || location.pathname === '/jira'));
                         return (
                             <Link key={item.path} to={item.path} style={{ 
                                 color: isActive ? 'white' : 'rgba(255,255,255,0.7)', 

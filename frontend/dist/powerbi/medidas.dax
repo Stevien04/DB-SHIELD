@@ -1,0 +1,25 @@
+// Medidas DAX sugeridas (Modelado > Nueva medida). Tablas creadas con DBShield.pq.
+// Relaciones: Calendario[fecha] 1→* Bloqueos[fecha], 1→* ResumenDiario[fecha], 1→* Actividad[fecha]
+//             Conexiones[conexion_id] 1→* Bloqueos[conexion_id], 1→* ResumenDiario[conexion_id], 1→* Cuarentena[conexion_id]
+
+Ataques bloqueados = COUNTROWS ( Bloqueos )
+
+Ataques hoy = CALCULATE ( [Ataques bloqueados], Bloqueos[fecha] = TODAY () )
+
+Ataques últimos 7 días =
+CALCULATE ( [Ataques bloqueados], DATESINPERIOD ( Calendario[fecha], TODAY (), -7, DAY ) )
+
+Variación vs semana anterior =
+VAR actual = [Ataques últimos 7 días]
+VAR anterior = CALCULATE ( [Ataques bloqueados], DATESINPERIOD ( Calendario[fecha], TODAY () - 7, -7, DAY ) )
+RETURN DIVIDE ( actual - anterior, anterior )
+
+Orígenes distintos = DISTINCTCOUNT ( Bloqueos[origen] )
+
+Registros en cuarentena = CALCULATE ( COUNTROWS ( Cuarentena ), Cuarentena[en_cuarentena] = TRUE () )
+
+% bases protegidas =
+DIVIDE ( CALCULATE ( COUNTROWS ( Conexiones ), Conexiones[protegida_por_proxy] = TRUE () ), COUNTROWS ( Conexiones ) )
+
+Regla más frecuente =
+FIRSTNONBLANK ( TOPN ( 1, VALUES ( Bloqueos[regla] ), [Ataques bloqueados] ), 1 )

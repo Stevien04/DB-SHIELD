@@ -10,11 +10,10 @@ import AdminUsers from './pages/AdminUsers';
 import AdminDBs from './pages/AdminDBs';
 import ProxyApi from './pages/ProxyApi';
 import Perfil from './pages/Perfil';
-import TelegramIntegration from './pages/TelegramIntegration';
+import Notifications from './pages/Notifications';
 import Observability from './pages/Observability';
 import PowerBI from './pages/PowerBI';
 import Reports from './pages/Reports';
-import Jira from './pages/Jira';
 
 function ProtectedRoute({ children, reqRole }: { children: JSX.Element, reqRole?: string }) {
     const { token, role } = useAuth();
@@ -46,13 +45,15 @@ function App() {
           <Route path="perfil" element={<Perfil />} />
           <Route path="sessions" element={<Navigate to="/perfil" replace />} />
           <Route path="reports" element={<Reports />} />
-          <Route path="jira" element={<Jira />} />
+          <Route path="notificaciones" element={<Notifications />} />
+          <Route path="jira" element={<Notifications initialTab="jira" />} />
+          <Route path="notificaciones/telegram" element={<Notifications initialTab="telegram" />} />
           <Route path="reports/powerbi" element={<PowerBI />} />
           <Route path="powerbi" element={<Navigate to="/reports/powerbi" replace />} />
           <Route path="admin/users" element={<ProtectedRoute reqRole="ADMIN_DBA"><AdminUsers /></ProtectedRoute>} />
           <Route path="admin/dbs" element={<ProtectedRoute reqRole="ADMIN_DBA"><AdminDBs /></ProtectedRoute>} />
           <Route path="admin/connections" element={<ProtectedRoute reqRole="ADMIN_DBA"><Databases /></ProtectedRoute>} />
-          <Route path="admin/telegram" element={<ProtectedRoute reqRole="ADMIN_DBA"><TelegramIntegration /></ProtectedRoute>} />
+          <Route path="admin/telegram" element={<Navigate to="/notificaciones/telegram" replace />} />
           <Route path="admin/observability" element={<ProtectedRoute reqRole="ADMIN_DBA"><Observability /></ProtectedRoute>} />
           <Route path="dashboard" element={<ProtectedRoute reqRole="ADMIN_DBA"><Dashboard /></ProtectedRoute>} />
         </Route>

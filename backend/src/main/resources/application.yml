@@ -58,6 +58,7 @@ dbshield:
     enabled: ${DBSHIELD_TELEGRAM_ENABLED:true}
     bot-token: ${TELEGRAM_BOT_TOKEN:}
     chat-id: ${TELEGRAM_CHAT_ID:}
+    bot-username: ${TELEGRAM_BOT_USERNAME:}
     cooldown-seconds: ${DBSHIELD_TELEGRAM_COOLDOWN_SECONDS:60}
     commands-enabled: ${DBSHIELD_TELEGRAM_COMMANDS_ENABLED:true}
     zone: ${DBSHIELD_TELEGRAM_ZONE:America/Lima}

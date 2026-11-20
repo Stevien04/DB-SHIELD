@@ -20,7 +20,14 @@ public class TelegramSettings {
     private final Duration cooldown;
     private final boolean commandsEnabled;
     private final ZoneId zone;
+    private final String botUsername;
 
+    public TelegramSettings(boolean enabledFlag, String botToken, String chatId, String apiBaseUrl,
+                            long cooldownSeconds, boolean commandsEnabled, String zone) {
+        this(enabledFlag, botToken, chatId, apiBaseUrl, cooldownSeconds, commandsEnabled, zone, "");
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
     public TelegramSettings(
             @Value("${dbshield.telegram.enabled:true}") boolean enabledFlag,
             @Value("${dbshield.telegram.bot-token:}") String botToken,
@@ -28,7 +35,10 @@ public class TelegramSettings {
             @Value("${dbshield.telegram.api-base-url:https://api.telegram.org}") String apiBaseUrl,
             @Value("${dbshield.telegram.cooldown-seconds:60}") long cooldownSeconds,
             @Value("${dbshield.telegram.commands-enabled:true}") boolean commandsEnabled,
-            @Value("${dbshield.telegram.zone:America/Lima}") String zone) {
+            @Value("${dbshield.telegram.zone:America/Lima}") String zone,
+            @Value("${dbshield.telegram.bot-username:}") String botUsername) {
+        String name = botUsername == null ? "" : botUsername.trim();
+        this.botUsername = name.startsWith("@") ? name.substring(1) : name;
         this.enabledFlag = enabledFlag;
         this.botToken = botToken == null ? "" : botToken.trim();
         this.chatId = chatId == null ? "" : chatId.trim();
@@ -56,6 +66,15 @@ public class TelegramSettings {
     public Duration cooldown() { return cooldown; }
     public boolean commandsEnabled() { return commandsEnabled && isEnabled(); }
     public ZoneId zone() { return zone; }
+
+    /** Bot oficial disponible para avisos personales (no exige el chat administrativo). */
+    public boolean botConfigured() { return enabledFlag && !botToken.isEmpty(); }
+
+    /** La lectura de mensajes del bot (comandos y vinculación de usuarios) usa long polling. */
+    public boolean pollingEnabled() { return commandsEnabled && botConfigured(); }
+
+    /** Nombre público del bot (TELEGRAM_BOT_USERNAME); si está vacío se consulta a Telegram con getMe. */
+    public String botUsername() { return botUsername; }
 
     /** Muestra solo los últimos dígitos del chat para no exponerlo completo en el panel. */
     public String maskedChatId() {

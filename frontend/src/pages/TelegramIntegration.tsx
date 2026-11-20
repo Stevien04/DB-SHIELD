@@ -10,7 +10,7 @@ type TelegramStatus = {
 const date = (value: string | null) => value ? new Date(value).toLocaleString('es-PE') : '—';
 const card = { border: '1px solid #e2e8f0', padding: 16, borderRadius: 10, background: '#f8fafc' } as const;
 
-export default function TelegramIntegration() {
+export default function TelegramIntegration({ embedded = false }: { embedded?: boolean }) {
     const [status, setStatus] = useState<TelegramStatus | null>(null);
     const [loading, setLoading] = useState(true);
     const [sending, setSending] = useState(false);
@@ -35,8 +35,10 @@ export default function TelegramIntegration() {
         finally { setSending(false); void reload(); }
     }
 
-    return <div style={{ padding: '30px', color: '#17233a', maxWidth: '980px' }}>
-        <h1 style={{ fontSize: '1.9rem', marginBottom: 8, display: 'flex', gap: 10, alignItems: 'center' }}><MessageCircle size={28} color="#229ED9"/> Integración con Telegram</h1>
+    return <div style={{ padding: embedded ? 20 : '30px', color: '#17233a', maxWidth: '980px' }}>
+        {embedded
+            ? <h3 style={{ marginTop: 0, marginBottom: 8, display: 'flex', gap: 8, alignItems: 'center' }}><MessageCircle size={20} color="#229ED9"/> Integración global (bot oficial y chat administrativo)</h3>
+            : <h1 style={{ fontSize: '1.9rem', marginBottom: 8, display: 'flex', gap: 10, alignItems: 'center' }}><MessageCircle size={28} color="#229ED9"/> Integración con Telegram</h1>}
         <p style={{ color: '#64748b', marginBottom: 20 }}>
             DB-Shield envía una alerta al Telegram del administrador cuando el proxy bloquea una consulta peligrosa,
             cuando se detecta inyección SQL en el login o cuando una cuenta sufre un posible ataque de fuerza bruta.

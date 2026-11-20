@@ -68,22 +68,73 @@ public class TelegramAlertAdapter implements SecurityAlertPort, DisposableBean {
         else log.info("Integración Telegram inactiva: {}", settings.disabledReason());
     }
 
+    /**
+     * Destino de un envío.
+     *
+     * @param chatId    chat verificado de Telegram
+     * @param recipient usuario de DB-Shield destinatario, o null para el chat administrativo
+     * @param admin     true si es el chat administrativo global (TELEGRAM_CHAT_ID)
+     * @param eventId   identificador del evento para el historial
+     */
+    public record Delivery(String chatId, String recipient, boolean admin, String eventId) {}
+
+    /** Registro opcional del resultado de cada envío (historial de notificaciones). */
+    public interface DeliveryRecorder {
+        /** Devuelve el id del registro pendiente, o -1 si no se pudo registrar. */
+        long pending(Delivery delivery, SecurityAlert alert);
+        void result(long id, boolean sent, String error);
+    }
+
+    private volatile DeliveryRecorder recorder;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setRecorder(DeliveryRecorder recorder) { this.recorder = recorder; }
+
+    /** Alerta al chat administrativo global (comportamiento original). */
     @Override
     public void notify(SecurityAlert alert) {
         if (alert == null) return;
         if (!settings.isEnabled()) { counter("disabled").increment(); return; }
-        Integer groupedBefore = admit(alert);
+        deliver(new Delivery(settings.chatId(), null, true, null), alert);
+    }
+
+    /**
+     * Encola una alerta para un chat concreto (administrativo o de un usuario vinculado).
+     * Asíncrono y con agrupación anti-spam por chat: nunca bloquea ni lanza excepciones.
+     */
+    public void deliver(Delivery delivery, SecurityAlert alert) {
+        if (alert == null || delivery == null || delivery.chatId() == null) return;
+        boolean ready = delivery.admin() ? settings.isEnabled() : settings.botConfigured();
+        if (!ready) { counter("disabled").increment(); return; }
+        Integer groupedBefore = admit(delivery.chatId() + "|" + alert.dedupKey());
         if (groupedBefore == null) {
             grouped.incrementAndGet();
             counter("grouped").increment();
             return;
         }
+        long recordId = recordPending(delivery, alert);
         try {
-            executor.execute(() -> deliver(alert, groupedBefore));
+            executor.execute(() -> deliverNow(delivery, alert, groupedBefore, recordId));
         } catch (RejectedExecutionException full) {
             dropped.incrementAndGet();
             counter("dropped").increment();
+            recordResult(recordId, false, "Cola de envíos llena; alerta descartada");
             log.warn("Cola de alertas Telegram llena; se descarta alerta {}", alert.type());
+        }
+    }
+
+    /** Envío inmediato a un chat (prueba de un usuario). Lanza el error real de Telegram. */
+    public void sendDirect(String chatId, String html) throws TelegramClient.TelegramException {
+        if (!settings.botConfigured()) throw new IllegalStateException("El bot de Telegram no está configurado: " + settings.disabledReason());
+        sendNow(chatId, html);
+    }
+
+    /** Respuesta del bot a un chat cualquiera (vinculación); los errores solo se registran. */
+    void replyTo(String chatId, String html) {
+        try {
+            sendNow(chatId, html);
+        } catch (TelegramClient.TelegramException error) {
+            log.warn("No se pudo responder un mensaje de Telegram: {}", error.getMessage());
         }
     }
 
@@ -112,6 +163,7 @@ public class TelegramAlertAdapter implements SecurityAlertPort, DisposableBean {
         status.put("enabled", settings.isEnabled());
         status.put("reason", settings.disabledReason());
         status.put("chat", settings.maskedChatId());
+        status.put("botConfigured", settings.botConfigured());
         status.put("commandsEnabled", settings.commandsEnabled());
         status.put("cooldownSeconds", settings.cooldown().toSeconds());
         status.put("sent", sent.get());
@@ -127,15 +179,32 @@ public class TelegramAlertAdapter implements SecurityAlertPort, DisposableBean {
 
     long sentCount() { return sent.get(); }
 
-    private void deliver(SecurityAlert alert, int groupedBefore) {
+    private void deliverNow(Delivery delivery, SecurityAlert alert, int groupedBefore, long recordId) {
         try {
-            sendNow(settings.chatId(), TelegramMessageFormatter.format(alert, groupedBefore, settings.zone()));
+            sendNow(delivery.chatId(), TelegramMessageFormatter.format(alert, groupedBefore, settings.zone()));
+            recordResult(recordId, true, null);
         } catch (TelegramClient.TelegramException error) {
+            recordResult(recordId, false, error.getMessage());
             log.warn("No se pudo enviar la alerta {} a Telegram: {}", alert.type(), error.getMessage());
         } catch (RuntimeException unexpected) {
             recordFailure(unexpected.getMessage());
+            recordResult(recordId, false, "Error interno al enviar");
             log.error("Error inesperado enviando alerta a Telegram", unexpected);
         }
+    }
+
+    private long recordPending(Delivery delivery, SecurityAlert alert) {
+        DeliveryRecorder current = recorder;
+        if (current == null) return -1;
+        try { return current.pending(delivery, alert); }
+        catch (RuntimeException error) { log.warn("No se pudo registrar la notificación en el historial: {}", error.getMessage()); return -1; }
+    }
+
+    private void recordResult(long id, boolean ok, String error) {
+        DeliveryRecorder current = recorder;
+        if (current == null || id < 0) return;
+        try { current.result(id, ok, error); }
+        catch (RuntimeException failure) { log.warn("No se pudo actualizar el historial de notificaciones: {}", failure.getMessage()); }
     }
 
     private void sendNow(String chatId, String html) throws TelegramClient.TelegramException {
@@ -165,14 +234,14 @@ public class TelegramAlertAdapter implements SecurityAlertPort, DisposableBean {
      * Devuelve cuántas alertas iguales se agruparon desde el último envío, o null si
      * esta alerta debe agruparse (todavía dentro del periodo de enfriamiento).
      */
-    private Integer admit(SecurityAlert alert) {
+    private Integer admit(String dedupKey) {
         Instant now = clock.instant();
         if (windows.size() > MAX_TRACKED_KEYS) {
             Instant limit = now.minus(settings.cooldown());
             windows.entrySet().removeIf(entry -> entry.getValue().sentAt.isBefore(limit));
         }
         Integer[] result = new Integer[1];
-        windows.compute(alert.dedupKey(), (key, window) -> {
+        windows.compute(dedupKey, (key, window) -> {
             if (window != null && now.isBefore(window.sentAt.plus(settings.cooldown()))) {
                 window.grouped++;
                 result[0] = null;

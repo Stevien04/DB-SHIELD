@@ -18,12 +18,14 @@ public class ThreatController {
 
     private final ThreatManageUseCase threatManageUseCase;
     private final JiraIntegrationService jira;
+    private final com.dbshield.infrastructure.notification.TelegramNotificationDispatcher notifications;
 
     // RA-08: Lista filtrada por BDs del usuario
     @GetMapping
     public ResponseEntity<List<Threat>> listThreats(Principal principal) {
         List<Threat> threats = threatManageUseCase.listThreats(principal.getName());
         jira.syncThreatsAsync(principal.getName(), threats); // Ticket en Jira por cada registro nuevo en cuarentena (asíncrono)
+        notifications.notifyQuarantined(threats); // Aviso por Telegram a los responsables de la base (una vez por registro)
         return ResponseEntity.ok(threats);
     }
 

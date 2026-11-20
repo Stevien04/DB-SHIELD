@@ -29,22 +29,37 @@ public class TelegramCommandListener implements SmartLifecycle {
     private final TelegramAlertAdapter alerts;
     private final ProxyHistoryRepository proxyHistory;
     private final AuditLogRepository auditLogs;
+    private final LinkHandler linking;
     private volatile boolean running;
     private volatile Thread worker;
     private long offset;
 
+    /** Vinculación de usuarios por enlace profundo (/start &lt;código&gt;). */
+    public interface LinkHandler {
+        /** Devuelve el mensaje HTML de respuesta para el chat. Nunca registra el código. */
+        String link(String code, String chatId, String telegramUser, String chatType);
+    }
+
     public TelegramCommandListener(TelegramSettings settings, TelegramClient client, TelegramAlertAdapter alerts,
                                    ProxyHistoryRepository proxyHistory, AuditLogRepository auditLogs) {
+        this(settings, client, alerts, proxyHistory, auditLogs, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public TelegramCommandListener(TelegramSettings settings, TelegramClient client, TelegramAlertAdapter alerts,
+                                   ProxyHistoryRepository proxyHistory, AuditLogRepository auditLogs,
+                                   @org.springframework.lang.Nullable LinkHandler linking) {
         this.settings = settings;
         this.client = client;
         this.alerts = alerts;
         this.proxyHistory = proxyHistory;
         this.auditLogs = auditLogs;
+        this.linking = linking;
     }
 
     @Override
     public void start() {
-        if (!settings.commandsEnabled() || running) return;
+        if (!settings.pollingEnabled() || running) return;
         running = true;
         Thread thread = new Thread(this::pollLoop, "telegram-commands");
         thread.setDaemon(true);
@@ -100,15 +115,32 @@ public class TelegramCommandListener implements SmartLifecycle {
     void handle(JsonNode message) {
         if (message == null || message.isMissingNode()) return;
         String chat = message.path("chat").path("id").asText("");
-        if (!settings.chatId().equals(chat)) {
-            log.info("Comando Telegram ignorado: proviene de un chat no autorizado");
-            return;
-        }
         String text = message.path("text").asText("").trim();
-        if (!text.startsWith("/")) return;
-        String command = text.split("\\s+")[0].toLowerCase(Locale.ROOT);
+        String[] parts = text.split("\\s+", 2);
+        String command = parts[0].toLowerCase(Locale.ROOT);
         int at = command.indexOf('@');
         if (at > 0) command = command.substring(0, at);
+        if ("/start".equals(command) && parts.length == 2 && linking != null) {
+            // Enlace profundo de vinculación: válido desde cualquier chat privado; el backend valida el código.
+            String reply;
+            try {
+                reply = linking.link(parts[1].trim(), chat, message.path("from").path("username").asText(""),
+                        message.path("chat").path("type").asText(""));
+            } catch (RuntimeException error) {
+                log.warn("Error al vincular un chat de Telegram: {}", error.getClass().getSimpleName());
+                reply = "⚠️ No se pudo completar la vinculación. Inténtalo de nuevo en unos minutos.";
+            }
+            alerts.replyTo(chat, reply);
+            return;
+        }
+        if (!settings.chatId().equals(chat)) {
+            if ("/start".equals(command) && linking != null)
+                alerts.replyTo(chat, "🛡️ <b>DB-Shield</b>\nPara recibir tus alertas, inicia sesión en DB-Shield, entra a "
+                        + "<b>Notificaciones → Telegram</b> y pulsa <b>Conectar mi Telegram</b>.");
+            else log.info("Comando Telegram ignorado: proviene de un chat no autorizado");
+            return;
+        }
+        if (!text.startsWith("/")) return;
         switch (command) {
             case "/start", "/ayuda", "/help" -> alerts.reply(help());
             case "/estado", "/status" -> alerts.reply(statusReport());
