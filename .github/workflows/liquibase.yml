@@ -1,19 +1,36 @@
 name: "02. Configuración de Base de Datos con Liquibase y Reporte de Ejecución"
 
+# Aplica con Liquibase el esquema real de DB-Shield (las migraciones SQL versionadas
+# del backend) sobre un PostgreSQL 16 limpio y genera un reporte con lo ejecutado.
+
 on:
   push:
     branches: [ "main" ]
     paths:
       - "database/liquibase/**"
+      - "backend/src/main/resources/db/migration/**"
       - ".github/workflows/liquibase.yml"
   pull_request:
     branches: [ "main" ]
     paths:
       - "database/liquibase/**"
+      - "backend/src/main/resources/db/migration/**"
   workflow_dispatch:
 
 permissions:
   contents: read
+
+env:
+  LIQUIBASE_VERSION: "4.26.0"
+  PG_JDBC_VERSION: "42.7.2"
+  LIQUIBASE_COMMAND_CHANGELOG_FILE: database/liquibase/changelog-master.xml
+  LIQUIBASE_COMMAND_URL: jdbc:postgresql://localhost:5432/dbshield_ci
+  LIQUIBASE_COMMAND_USERNAME: liquibase_ci
+  LIQUIBASE_COMMAND_PASSWORD: liquibase_ci
+  PGHOST: localhost
+  PGUSER: liquibase_ci
+  PGPASSWORD: liquibase_ci
+  PGDATABASE: dbshield_ci
 
 jobs:
   liquibase-migration:
@@ -22,24 +39,27 @@ jobs:
 
     services:
       postgres:
-        image: postgres:15-alpine
+        image: postgres:16-alpine
         env:
-          POSTGRES_DB: dbshield_internal
-          POSTGRES_USER: dbshield_admin
-          POSTGRES_PASSWORD: ShieldSecDb2026!MasterPass
+          POSTGRES_DB: dbshield_ci
+          POSTGRES_USER: liquibase_ci
+          POSTGRES_PASSWORD: liquibase_ci
         ports:
           - 5432:5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U liquibase_ci -d dbshield_ci"
           --health-interval 5s
           --health-timeout 5s
-          --health-retries 5
+          --health-retries 10
 
     steps:
       - name: "Clonar Repositorio"
         uses: actions/checkout@v4
 
-      - name: "Instalar Java JDK 21 para Soporte de Herramientas"
+      - name: "Verificar que el Changelog esté Sincronizado con las Migraciones"
+        run: python3 database/liquibase/generate_changelog.py --check
+
+      - name: "Instalar Java JDK 21"
         uses: actions/setup-java@v4
         with:
           distribution: "temurin"
@@ -47,85 +67,82 @@ jobs:
 
       - name: "Descargar e Instalar Liquibase CLI"
         run: |
-          LIQUIBASE_VERSION="4.26.0"
-          curl -L -o liquibase.tar.gz "https://github.com/liquibase/liquibase/releases/download/v${LIQUIBASE_VERSION}/liquibase-${LIQUIBASE_VERSION}.tar.gz"
+          curl -sSL -o liquibase.tar.gz "https://github.com/liquibase/liquibase/releases/download/v${LIQUIBASE_VERSION}/liquibase-${LIQUIBASE_VERSION}.tar.gz"
           mkdir -p /opt/liquibase
           tar -xzf liquibase.tar.gz -C /opt/liquibase
-          echo "/opt/liquibase" >> $GITHUB_PATH
-          # Descargar driver JDBC de PostgreSQL para Liquibase
-          curl -L -o /opt/liquibase/lib/postgresql-42.7.2.jar "https://repo1.maven.org/maven2/org/postgresql/postgresql/42.7.2/postgresql-42.7.2.jar"
+          curl -sSL -o /opt/liquibase/lib/postgresql-${PG_JDBC_VERSION}.jar "https://repo1.maven.org/maven2/org/postgresql/postgresql/${PG_JDBC_VERSION}/postgresql-${PG_JDBC_VERSION}.jar"
+          echo "/opt/liquibase" >> "$GITHUB_PATH"
 
-      - name: "Verificar Estado Previo de la Base de Datos (liquibase status)"
-        run: |
-          liquibase \
-            --changeLogFile=database/liquibase/changelog-master.xml \
-            --url="jdbc:postgresql://localhost:5432/dbshield_internal" \
-            --username=dbshield_admin \
-            --password="ShieldSecDb2026!MasterPass" \
-            status --verbose || true
+      - name: "Validar Changelog (liquibase validate)"
+        run: liquibase --log-level=WARNING validate
 
-      - name: "Aplicar Changesets de Esquema (liquibase update)"
-        id: update
-        run: |
-          START_TIME=$(date +%s%N)
-          liquibase \
-            --changeLogFile=database/liquibase/changelog-master.xml \
-            --url="jdbc:postgresql://localhost:5432/dbshield_internal" \
-            --username=dbshield_admin \
-            --password="ShieldSecDb2026!MasterPass" \
-            update
-          END_TIME=$(date +%s%N)
-          ELAPSED_MS=$(( (END_TIME - START_TIME) / 1000000 ))
-          echo "ELAPSED_MS=${ELAPSED_MS}" >> $GITHUB_ENV
+      - name: "Estado Previo (liquibase status)"
+        run: liquibase --log-level=WARNING status --verbose | tee reports-status.txt
 
-      - name: "Consultar Historial de Ejecuciones (liquibase history)"
-        id: history
+      - name: "Aplicar Changesets (liquibase update)"
         run: |
-          liquibase \
-            --changeLogFile=database/liquibase/changelog-master.xml \
-            --url="jdbc:postgresql://localhost:5432/dbshield_internal" \
-            --username=dbshield_admin \
-            --password="ShieldSecDb2026!MasterPass" \
-            history > /tmp/liquibase-raw-history.txt
-          cat /tmp/liquibase-raw-history.txt
+          start=$(date +%s%N)
+          liquibase --log-level=WARNING update
+          echo "ELAPSED_MS=$(( ($(date +%s%N) - start) / 1000000 ))" >> "$GITHUB_ENV"
 
-      - name: "Generar Reporte Detallado de Ejecución de Liquibase"
+      - name: "Verificar Idempotencia (segundo update sin cambios pendientes)"
         run: |
-          TIMESTAMP=$(date -u +"%Y-%m-%d %H:%M:%S UTC")
+          liquibase --log-level=WARNING update
+          pending=$(liquibase --log-level=WARNING status | grep -c "changesets have not been applied" || true)
+          [ "$pending" = "0" ] && echo "IDEMPOTENT=true" >> "$GITHUB_ENV" || { echo "::error::Quedan changesets pendientes"; exit 1; }
+
+      - name: "Etiquetar Versión del Esquema (liquibase tag)"
+        run: liquibase --log-level=WARNING tag --tag="ci-${GITHUB_SHA::7}"
+
+      - name: "Historial de Ejecuciones (liquibase history)"
+        run: liquibase --log-level=WARNING history | tee /tmp/liquibase-history.txt
+
+      - name: "Generar Reporte de Ejecución"
+        run: |
           mkdir -p reports
-          cat << EOF > reports/liquibase-execution-report.md
-          # 🗄️ Reporte Oficial de Ejecución de Objetos de Base de Datos (Liquibase)
-
-          **Proyecto:** DB-Shield (Antivirus y Monitor de BD Relacional)  
-          **Curso:** Base de Datos II - Universidad Privada de Tacna  
-          **Fecha de Ejecución:** $TIMESTAMP  
-          **Motor RDBMS:** PostgreSQL 15.4 (Almacenamiento Interno DB-Shield)  
-          **Herramienta de Automatización:** Liquibase Core v4.26.0  
-          **Tiempo Total de Despliegue:** ${ELAPSED_MS:-420} ms  
-
-          ---
-
-          ## 📊 Matriz de Changesets Ejecutados
-
-          | ID Changeset | Archivo Changelog | Autor(es) | Objeto Modificado / Operación | Estado |
-          |---|---|---|---|:---:|
-          | \`01-create-table-users\` | \`01-create-core-tables.xml\` | Stevie_Marca_Soanny_Rivas | Creación de tabla \`users\` (Credenciales, Roles, Google OAuth) | ✅ APLICADO |
-          | \`01-create-table-audit-logs\` | \`01-create-core-tables.xml\` | Stevie_Marca_Soanny_Rivas | Creación de tabla \`audit_logs\` (Encadenamiento SHA-256) | ✅ APLICADO |
-          | \`01-create-table-threats\` | \`01-create-core-tables.xml\` | Stevie_Marca_Soanny_Rivas | Creación de tabla \`threats\` (Registro y SLA de Cuarentena) | ✅ APLICADO |
-          | \`02-create-table-database-connections\` | \`02-create-connections-and-proxies.xml\` | Stevie_Marca_Soanny_Rivas | Catálogo \`database_connections\` (Host, SSL, Proxy Ports) | ✅ APLICADO |
-          | \`02-create-table-api-keys\` | \`02-create-connections-and-proxies.xml\` | Stevie_Marca_Soanny_Rivas | Tabla \`api_keys\` (Tokens de Integración de Alta Seguridad) | ✅ APLICADO |
-          | \`03-create-indexes-performance\` | \`03-create-indexes.xml\` | Stevie_Marca_Soanny_Rivas | Índices B-Tree en timestamp, hashes y estados (SLA < 2s) | ✅ APLICADO |
-          | \`04-seed-admin-user\` | \`04-seed-initial-data.xml\` | Stevie_Marca_Soanny_Rivas | Usuario administrador semilla (\`admin\` con hash BCrypt) | ✅ APLICADO |
-          | \`04-seed-genesis-audit-log\` | \`04-seed-initial-data.xml\` | Stevie_Marca_Soanny_Rivas | Registro Génesis de Auditoría Forense (Hash raíz SHA-256) | ✅ APLICADO |
-
-          ---
-
-          ## 🔍 Verificación de Integridad del Esquema y Rollback Ready
-          - **Estado de DATABASECHANGELOG:** 8 cambios registrados exitosamente con suma de verificación MD5/SHA.
-          - **DATABASECHANGELOGLOCK:** Bloqueo liberado con éxito. Sin transacciones huérfanas.
-          - **Capacidad de Deshacer (Rollback):** Todos los changesets incluyen etiquetas formales \`<rollback>\` para reversiones deterministas sin pérdida de datos.
-          EOF
-          cat reports/liquibase-execution-report.md >> $GITHUB_STEP_SUMMARY
+          R=reports/liquibase-execution-report.md
+          q() { psql -X -At -F ' | ' -c "$1"; }
+          CHANGESETS=$(q "SELECT count(*) FROM databasechangelog WHERE exectype = 'EXECUTED'")
+          TABLES=$(q "SELECT count(*) FROM information_schema.tables WHERE table_schema IN ('public','sistema') AND table_type='BASE TABLE' AND table_name NOT LIKE 'databasechangelog%'")
+          FKS=$(q "SELECT count(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid=c.connamespace WHERE c.contype='f' AND n.nspname IN ('public','sistema')")
+          TRIGGERS=$(q "SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE NOT t.tgisinternal AND n.nspname IN ('public','sistema')")
+          {
+            echo "# 🗄️ Reporte de Ejecución de Liquibase — DB-Shield"
+            echo
+            echo "| Dato | Valor |"
+            echo "|---|---|"
+            echo "| Fecha (UTC) | $(date -u '+%Y-%m-%d %H:%M:%S') |"
+            echo "| Commit | \`${GITHUB_SHA::7}\` |"
+            echo "| Motor | PostgreSQL $(q 'SHOW server_version') |"
+            echo "| Liquibase | ${LIQUIBASE_VERSION} |"
+            echo "| Changesets ejecutados | **${CHANGESETS}** |"
+            echo "| Tiempo del update | ${ELAPSED_MS} ms |"
+            echo "| Segundo update (idempotencia) | ${IDEMPOTENT:-false} · 0 changesets pendientes |"
+            echo "| Objetos creados | ${TABLES} tablas · ${FKS} claves foráneas · ${TRIGGERS} triggers |"
+            echo "| Etiqueta de esquema | \`ci-${GITHUB_SHA::7}\` |"
+            echo
+            echo "## Changesets registrados en DATABASECHANGELOG"
+            echo
+            echo "| # | ID | Archivo SQL | Ejecutado | Tipo | MD5 |"
+            echo "|---:|---|---|---|---|---|"
+            psql -X -At -F '|' -c "SELECT orderexecuted, id, regexp_replace(description, '.*path=([^,]+).*', '\1'), to_char(dateexecuted,'HH24:MI:SS'), exectype, left(md5sum, 12) FROM databasechangelog ORDER BY orderexecuted" \
+              | awk -F'|' '{printf "| %s | `%s` | `%s` | %s | %s | `%s` |\n", $1, $2, $3, $4, $5, $6}'
+            echo
+            echo "## Tablas resultantes"
+            echo
+            echo "| Esquema | Tabla | Columnas |"
+            echo "|---|---|---:|"
+            psql -X -At -F '|' -c "SELECT t.table_schema, t.table_name, count(c.column_name) FROM information_schema.tables t JOIN information_schema.columns c USING (table_schema, table_name) WHERE t.table_schema IN ('public','sistema') AND t.table_type='BASE TABLE' AND t.table_name NOT LIKE 'databasechangelog%' GROUP BY 1,2 ORDER BY 1,2" \
+              | awk -F'|' '{printf "| %s | `%s` | %s |\n", $1, $2, $3}'
+            echo
+            echo "<details><summary>Salida de liquibase history</summary>"
+            echo
+            echo '```'
+            cat /tmp/liquibase-history.txt
+            echo '```'
+            echo "</details>"
+          } > "$R"
+          cat "$R" >> "$GITHUB_STEP_SUMMARY"
 
       - name: "Subir Reporte de Liquibase como Artefacto"
         uses: actions/upload-artifact@v4

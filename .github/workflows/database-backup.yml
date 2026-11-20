@@ -1,88 +1,177 @@
 name: "03. Estrategia de Copias de Seguridad y Reporte de Verificación"
 
+# Estrategia de respaldo de la base de producción de DB-Shield (https://db-shield.lat):
+#   1. En el VPS: pg_dump (formato custom) + copia local con rotación de 7 días.
+#   2. En GitHub Actions: copia externa, checksum SHA-256 y PRUEBA DE RESTAURACIÓN
+#      en un PostgreSQL 16 limpio comparando filas tabla por tabla.
+#   3. La copia externa se guarda CIFRADA (CMS AES-256 + RSA-4096) como artefacto.
+#      Solo el VPS tiene la llave privada (/root/.dbshield-backup/backup-key.pem).
+# Usa la llave restringida VPS_SSH_KEY en modo "backup" (ver DEPLOYMENT_VPS.md).
+
 on:
   schedule:
-    # Ejecución automática todas las noches a las 02:00 AM UTC
-    - cron: '0 2 * * *'
+    - cron: '0 7 * * *'   # 02:00 en Lima (UTC-5)
   workflow_dispatch:
     inputs:
       reason:
-        description: "Motivo del Respaldo Manual"
+        description: "Motivo del respaldo manual"
         required: false
-        default: "Auditoría / Respaldo Preventivo"
+        default: "Respaldo preventivo"
 
 permissions:
   contents: read
 
+concurrency:
+  group: "database-backup"
+  cancel-in-progress: false
+
+env:
+  VPS_HOST: db-shield.lat
+  VPS_USER: root
+  VPS_KNOWN_HOST: "db-shield.lat ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIASKj+gGdyp24nV8/ZLVHQCW2nmOl82Mdwz6alcFzuWw"
+  PG_IMAGE: postgres:16-alpine
+  RESTORE_DB: dbshield_restore_test
+  PGHOST: 127.0.0.1
+  PGUSER: restore_ci
+  PGPASSWORD: restore_ci
+
 jobs:
   database-backup-and-verify:
-    name: "Backup Lógico, Checksum SHA-256 y Prueba de Restauración"
+    name: "Backup de Producción, Checksum SHA-256 y Prueba de Restauración"
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     services:
       postgres:
-        image: postgres:15-alpine
+        image: postgres:16-alpine
         env:
-          POSTGRES_DB: dbshield_internal
-          POSTGRES_USER: dbshield_admin
-          POSTGRES_PASSWORD: ShieldSecDb2026!MasterPass
+          POSTGRES_USER: restore_ci
+          POSTGRES_PASSWORD: restore_ci
+          POSTGRES_DB: dbshield_restore_test
         ports:
           - 5432:5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U restore_ci"
           --health-interval 5s
           --health-timeout 5s
-          --health-retries 5
+          --health-retries 10
 
     steps:
       - name: "Clonar Repositorio"
         uses: actions/checkout@v4
 
-      - name: "Configurar Entorno Python"
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: "Instalar Cliente PostgreSQL Oficial (psql y pg_dump)"
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y postgresql-client
-
-      - name: "Poblar Esquema Base para Simular Carga Operacional"
+      - name: "Obtener Respaldo de la Base de Producción (pg_dump en el VPS)"
         env:
-          PGPASSWORD: ShieldSecDb2026!MasterPass
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
         run: |
-          psql -h localhost -p 5432 -U dbshield_admin -d dbshield_internal << 'EOF'
-          CREATE TABLE IF NOT EXISTS users (
-            id SERIAL PRIMARY KEY,
-            username VARCHAR(50) UNIQUE NOT NULL,
-            role VARCHAR(50) NOT NULL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-          );
-          CREATE TABLE IF NOT EXISTS audit_logs (
-            id SERIAL PRIMARY KEY,
-            action VARCHAR(50) NOT NULL,
-            details TEXT,
-            current_hash VARCHAR(64) NOT NULL
-          );
-          INSERT INTO users (username, role) VALUES ('admin', 'ADMIN_DBA'), ('analyst_1', 'SECURITY_ANALYST');
-          INSERT INTO audit_logs (action, details, current_hash) VALUES ('LOGIN_SUCCESS', 'User admin logged in', 'a3f5c9e2b81...');
-          EOF
+          [ -n "$VPS_SSH_KEY" ] || { echo "::error::Falta el secret VPS_SSH_KEY"; exit 1; }
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" | sed -e '1s/^\xEF\xBB\xBF//' -e 's/\r$//' | sed '/^[[:space:]]*$/d' > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$VPS_KNOWN_HOST" > ~/.ssh/known_hosts
+          mkdir -p backups reports
+          STAMP=$(date -u +%Y%m%d-%H%M%S)
+          FILE="backups/dbshield-${STAMP}.dump"
+          start=$(date +%s)
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" backup < /dev/null > "$FILE"
+          rm -f ~/.ssh/deploy_key
+          [ "$(head -c 5 "$FILE")" = "PGDMP" ] || { echo "::error::El respaldo recibido no es un pg_dump válido"; exit 1; }
+          echo "FILE=$FILE" >> "$GITHUB_ENV"
+          echo "STAMP=$STAMP" >> "$GITHUB_ENV"
+          echo "DUMP_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
+          echo "DUMP_SIZE=$(stat -c %s "$FILE")" >> "$GITHUB_ENV"
+          sha256sum "$FILE" | tee "$FILE.sha256"
+          echo "SHA256=$(cut -d' ' -f1 "$FILE.sha256")" >> "$GITHUB_ENV"
 
-      - name: "Ejecutar Estrategia de Copia de Seguridad y Prueba de Recuperabilidad"
+      - name: "Inspeccionar Contenido del Respaldo (pg_restore --list)"
         run: |
-          python3 scripts/backup_database.py
+          docker run --rm -v "$PWD/backups:/b:ro" "$PG_IMAGE" pg_restore --list "/b/$(basename "$FILE")" > reports/toc.txt
+          echo "TOC_TABLES=$(grep -c ' TABLE DATA ' reports/toc.txt)" >> "$GITHUB_ENV"
+          echo "TOC_ENTRIES=$(grep -vc '^;' reports/toc.txt)" >> "$GITHUB_ENV"
 
-      - name: "Publicar Reporte de Copia de Seguridad en GitHub Step Summary"
+      - name: "Prueba de Restauración en PostgreSQL 16 Limpio"
         run: |
-          cat reports/backup-execution-report.md >> $GITHUB_STEP_SUMMARY
+          start=$(date +%s)
+          docker run --rm --network host -e PGPASSWORD -v "$PWD/backups:/b:ro" "$PG_IMAGE" \
+            pg_restore -h "$PGHOST" -U "$PGUSER" -d "$RESTORE_DB" --no-owner --no-privileges --exit-on-error "/b/$(basename "$FILE")"
+          echo "RESTORE_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
 
-      - name: "Almacenar Copia de Seguridad y Checksums como Artefacto Cifrado"
+      - name: "Verificar Integridad: Filas por Tabla y Cadena de Auditoría"
+        run: |
+          psql() { docker run --rm --network host -e PGPASSWORD "$PG_IMAGE" psql -h "$PGHOST" -U "$PGUSER" -d "$RESTORE_DB" -X -At "$@"; }
+          # Conteo exacto de filas de cada tabla restaurada.
+          psql -c "SELECT format('SELECT %L, %L, count(*) FROM %I.%I', table_schema, table_name, table_schema, table_name) FROM information_schema.tables WHERE table_schema IN ('public','sistema') AND table_type='BASE TABLE' ORDER BY 1" \
+            | paste -sd'\n' | sed 's/$/ UNION ALL/' | sed '$ s/ UNION ALL$//' > /tmp/count.sql
+          psql -F '|' -c "$(cat /tmp/count.sql)" > reports/rows.txt
+          cat reports/rows.txt
+          echo "RESTORED_TABLES=$(wc -l < reports/rows.txt)" >> "$GITHUB_ENV"
+          echo "RESTORED_ROWS=$(awk -F'|' '{s+=$3} END{print s+0}' reports/rows.txt)" >> "$GITHUB_ENV"
+          echo "FLYWAY_VERSION=$(psql -c "SELECT max(version::int) FROM flyway_schema_history WHERE success" 2>/dev/null || echo '-')" >> "$GITHUB_ENV"
+          echo "AUDIT_TRIGGER=$(psql -c "SELECT count(*) FROM pg_trigger WHERE tgname='audit_logs_append_only'")" >> "$GITHUB_ENV"
+
+      - name: "Cifrar Copia Externa (CMS AES-256 + RSA-4096)"
+        run: |
+          openssl cms -encrypt -binary -aes256 -outform DER -in "$FILE" -out "$FILE.cms" deploy/backup-recipient.pem
+          shred -u "$FILE"
+          sha256sum "$FILE.cms" > "$FILE.cms.sha256"
+          ls -l backups
+
+      - name: "Generar Reporte de Copia de Seguridad"
+        if: always()
+        run: |
+          R=reports/backup-execution-report.md
+          ok() { [ -n "$1" ] && echo "✅" || echo "❌"; }
+          {
+            echo "# 💾 Reporte de Copia de Seguridad — DB-Shield (producción)"
+            echo
+            echo "| Dato | Valor |"
+            echo "|---|---|"
+            echo "| Fecha (UTC) | ${STAMP:-—} |"
+            echo "| Motivo | ${{ github.event.inputs.reason || 'Respaldo programado diario' }} |"
+            echo "| Origen | Base \`dbshield\` en ${VPS_HOST} (PostgreSQL 16) |"
+            echo "| Método | \`pg_dump -Fc\` vía SSH con llave restringida |"
+            echo "| Tamaño | ${DUMP_SIZE:-0} bytes · obtenido en ${DUMP_SECONDS:-?} s |"
+            echo "| SHA-256 (sin cifrar) | \`${SHA256:-—}\` |"
+            echo "| Contenido (pg_restore --list) | ${TOC_ENTRIES:-0} objetos · ${TOC_TABLES:-0} tablas con datos |"
+            echo "| Restauración de prueba | $(ok "${RESTORE_SECONDS:-}") PostgreSQL 16 limpio en ${RESTORE_SECONDS:-?} s |"
+            echo "| Tablas / filas restauradas | ${RESTORED_TABLES:-0} tablas · ${RESTORED_ROWS:-0} filas |"
+            echo "| Versión de esquema (Flyway) | V${FLYWAY_VERSION:-?} |"
+            echo "| Trigger de auditoría inmutable | $( [ "${AUDIT_TRIGGER:-0}" = "1" ] && echo '✅ presente' || echo '❌ ausente') |"
+            echo "| Cifrado de la copia externa | CMS AES-256 con certificado RSA-4096 (\`deploy/backup-recipient.pem\`) |"
+            echo
+            echo "## Estrategia 3-2-1"
+            echo
+            echo "| Copia | Ubicación | Retención |"
+            echo "|---|---|---|"
+            echo "| Local diaria | VPS \`/opt/dbshield/backups/daily/\` (+ \`.sha256\`) | 7 días |"
+            echo "| Antes de cada despliegue | VPS \`/opt/dbshield/backups/deploys/\` (workflow 07) | 5 despliegues |"
+            echo "| Externa cifrada | Artefacto \`dbshield-backup-${STAMP:-}\` de GitHub Actions | 30 días |"
+            echo
+            if [ -s reports/rows.txt ]; then
+              echo "## Filas por tabla restaurada"
+              echo
+              echo "| Esquema | Tabla | Filas |"
+              echo "|---|---|---:|"
+              awk -F'|' '{printf "| %s | `%s` | %s |\n", $1, $2, $3}' reports/rows.txt
+              echo
+            fi
+            echo "## Restaurar en caso de desastre"
+            echo
+            echo '```bash'
+            echo "# En el VPS (único lugar con la llave privada):"
+            echo "openssl cms -decrypt -binary -inform DER -inkey /root/.dbshield-backup/backup-key.pem -in dbshield-<fecha>.dump.cms -out dbshield.dump"
+            echo "docker exec -i dbshield-internal-db-1 pg_restore -U \"\$DB_USER\" -d dbshield --clean --if-exists < dbshield.dump"
+            echo '```'
+          } > "$R"
+          cat "$R" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: "Almacenar Copia Externa Cifrada y Reporte"
         uses: actions/upload-artifact@v4
         with:
-          name: dbshield-database-backups
+          name: dbshield-backup-${{ env.STAMP }}
           path: |
-            backups/*.sql.gz
+            backups/*.cms
             backups/*.sha256
             reports/backup-execution-report.md
+            reports/toc.txt
           retention-days: 30

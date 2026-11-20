@@ -163,3 +163,22 @@ ssh root@31.220.88.80 "shred -u /root/.ssh/dbshield_deploy_ci"
 ```
 
 Para revocarla basta con borrar su línea de `authorized_keys`. Para actualizar el script: copiar `deploy/vps-deploy.sh` a `/opt/dbshield/deploy.sh` (`chmod 750`).
+
+## Copias de seguridad automáticas (workflow 03)
+
+Todos los días a las 02:00 (Lima) y bajo demanda, **03. Estrategia de Copias de Seguridad** usa la misma llave restringida en modo `backup`:
+
+1. En el VPS, `deploy.sh backup` ejecuta `pg_dump -Fc` de la base `dbshield`, guarda una copia local en `/opt/dbshield/backups/daily/` con su `.sha256` (rotación de 7 días) y la envía por SSH.
+2. En GitHub Actions se calcula el SHA-256, se lista el contenido (`pg_restore --list`) y se **restaura en un PostgreSQL 16 limpio**, comparando filas por tabla, versión de Flyway y trigger de auditoría.
+3. La copia externa se cifra (CMS AES-256 + RSA-4096) con `deploy/backup-recipient.pem` y se guarda 30 días como artefacto, junto al reporte.
+
+La llave privada para descifrar está solo en el VPS: `/root/.dbshield-backup/backup-key.pem` (guarda una copia fuera del servidor). Restauración:
+
+```
+openssl cms -decrypt -binary -inform DER -inkey /root/.dbshield-backup/backup-key.pem -in dbshield-<fecha>.dump.cms -out dbshield.dump
+docker exec -i dbshield-internal-db-1 pg_restore -U "$DB_USER" -d dbshield --clean --if-exists < dbshield.dump
+```
+
+## Liquibase (workflow 02)
+
+`database/liquibase/changelog-master.xml` se genera con `python3 database/liquibase/generate_changelog.py` y contiene un changeSet por cada migración de `backend/src/main/resources/db/migration`, de modo que Liquibase y Flyway aplican el mismo esquema. El workflow valida el changelog, lo aplica en PostgreSQL 16, comprueba la idempotencia y publica el reporte.

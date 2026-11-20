@@ -3,16 +3,105 @@
   xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
-         http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+         http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.26.xsd">
 
   <!-- ===================================================================== -->
   <!-- DB-SHIELD MASTER CHANGELOG                                            -->
   <!-- Curso: Base de Datos II - Universidad Privada de Tacna                -->
+  <!--                                                                       -->
+  <!-- ARCHIVO GENERADO por database/liquibase/generate_changelog.py:        -->
+  <!-- un changeSet por cada migración SQL versionada del backend            -->
+  <!-- (backend/src/main/resources/db/migration). No editar a mano.          -->
   <!-- ===================================================================== -->
 
-  <include file="database/liquibase/changesets/01-create-core-tables.xml"/>
-  <include file="database/liquibase/changesets/02-create-connections-and-proxies.xml"/>
-  <include file="database/liquibase/changesets/03-create-indexes.xml"/>
-  <include file="database/liquibase/changesets/04-seed-initial-data.xml"/>
+  <changeSet id="V1-init-schema" author="Stevie_Marca_Soanny_Rivas">
+    <comment>init schema (V1)</comment>
+    <sqlFile path="backend/src/main/resources/db/migration/V1__init_schema.sql"
+             encoding="UTF-8" splitStatements="false" stripComments="false"/>
+  </changeSet>
+
+  <changeSet id="V2-audit-logs" author="Stevie_Marca_Soanny_Rivas">
+    <comment>audit logs (V2)</comment>
+    <sqlFile path="backend/src/main/resources/db/migration/V2__audit_logs.sql"
+             encoding="UTF-8" splitStatements="false" stripComments="false"/>
+  </changeSet>
+
+  <changeSet id="V3-import-backup" author="Stevie_Marca_Soanny_Rivas">
+    <comment>import backup (V3)</comment>
+    <sqlFile path="backend/src/main/resources/db/migration/V3__import_backup.sql"
+             encoding="UTF-8" splitStatements="false" stripComments="false"/>
+  </changeSet>
+
+  <changeSet id="V4-conexiones-reales-bases-datos" author="Stevie_Marca_Soanny_Rivas">
+    <comment>conexiones reales bases datos (V4)</comment>
+    <sqlFile path="backend/src/main/resources/db/migration/V4__conexiones_reales_bases_datos.sql"
+             encoding="UTF-8" splitStatements="false" stripComments="false"/>
+  </changeSet>
+
+  <changeSet id="V5-certificados-ssl-conexiones" author="Stevie_Marca_Soanny_Rivas">
+    <comment>certificados ssl conexiones (V5)</comment>
+    <sqlFile path="backend/src/main/resources/db/migration/V5__certificados_ssl_conexiones.sql"
+             encoding="UTF-8" splitStatements="false" stripComments="false"/>
+  </changeSet>
+
+  <changeSet id="V6-puertos-proxy-por-conexion" author="Stevie_Marca_Soanny_Rivas">
+    <comment>puertos proxy por conexion (V6)</comment>
+    <sqlFile path="backend/src/main/resources/db/migration/V6__puertos_proxy_por_conexion.sql"
+             encoding="UTF-8" splitStatements="false" stripComments="false"/>
+  </changeSet>
+
+  <changeSet id="V7-claves-api-integracion" author="Stevie_Marca_Soanny_Rivas">
+    <comment>claves api integracion (V7)</comment>
+    <sqlFile path="backend/src/main/resources/db/migration/V7__claves_api_integracion.sql"
+             encoding="UTF-8" splitStatements="false" stripComments="false"/>
+  </changeSet>
+
+  <changeSet id="V8-audit-chain-integrity" author="Stevie_Marca_Soanny_Rivas">
+    <comment>audit chain integrity (V8)</comment>
+    <sqlFile path="backend/src/main/resources/db/migration/V8__audit_chain_integrity.sql"
+             encoding="UTF-8" splitStatements="false" stripComments="false"/>
+  </changeSet>
+
+  <changeSet id="V9-proxy-history" author="Stevie_Marca_Soanny_Rivas">
+    <comment>proxy history (V9)</comment>
+    <sqlFile path="backend/src/main/resources/db/migration/V9__proxy_history.sql"
+             encoding="UTF-8" splitStatements="false" stripComments="false"/>
+  </changeSet>
+
+  <changeSet id="V10-append-only-audit" author="Stevie_Marca_Soanny_Rivas">
+    <comment>append only audit (V10)</comment>
+    <sqlFile path="backend/src/main/resources/db/migration/V10__append_only_audit.sql"
+             encoding="UTF-8" splitStatements="false" stripComments="false"/>
+  </changeSet>
+
+  <changeSet id="V11-claves-reportes-power-bi" author="Stevie_Marca_Soanny_Rivas">
+    <comment>claves reportes power bi (V11)</comment>
+    <sqlFile path="backend/src/main/resources/db/migration/V11__claves_reportes_power_bi.sql"
+             encoding="UTF-8" splitStatements="false" stripComments="false"/>
+  </changeSet>
+
+  <changeSet id="V12-dashboards-power-bi" author="Stevie_Marca_Soanny_Rivas">
+    <comment>dashboards power bi (V12)</comment>
+    <sqlFile path="backend/src/main/resources/db/migration/V12__dashboards_power_bi.sql"
+             encoding="UTF-8" splitStatements="false" stripComments="false"/>
+  </changeSet>
+
+  <changeSet id="V13-integracion-jira" author="Stevie_Marca_Soanny_Rivas">
+    <comment>integracion jira (V13)</comment>
+    <sqlFile path="backend/src/main/resources/db/migration/V13__integracion_jira.sql"
+             encoding="UTF-8" splitStatements="false" stripComments="false"/>
+  </changeSet>
+
+  <changeSet id="V14-jira-asignacion-y-fallas" author="Stevie_Marca_Soanny_Rivas">
+    <comment>jira asignacion y fallas (V14)</comment>
+    <sqlFile path="backend/src/main/resources/db/migration/V14__jira_asignacion_y_fallas.sql"
+             encoding="UTF-8" splitStatements="false" stripComments="false"/>
+  </changeSet>
+
+  <changeSet id="V15-notificaciones-telegram" author="Stevie_Marca_Soanny_Rivas">
+    <comment>notificaciones telegram (V15)</comment>
+    <sqlFile path="backend/src/main/resources/db/migration/V15__notificaciones_telegram.sql"
+             encoding="UTF-8" splitStatements="false" stripComments="false"/>
+  </changeSet>
 
 </databaseChangeLog>

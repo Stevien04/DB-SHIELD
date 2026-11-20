@@ -29,11 +29,29 @@ MAX_UPLOAD=400M
 log() { echo "[$(date -u +%H:%M:%S)] $*"; }
 fail() { echo "::error::$*"; exit 1; }
 
-exec 9>/var/lock/dbshield-deploy.lock
-flock -n 9 || fail "Ya hay otro despliegue en curso."
-
 COMMIT=$(printf '%s' "${SSH_ORIGINAL_COMMAND:-${1:-manual}}" | tr -cd 'a-zA-Z0-9' | cut -c1-40)
 COMMIT=${COMMIT:-manual}
+
+# ---------------------------------------------------------------- modo "backup"
+# Usado por el workflow 03: vuelca la base de producción (pg_dump -Fc) a stdout y
+# conserva una copia local con rotación. No recibe nada por stdin.
+if [ "$COMMIT" = "backup" ]; then
+  exec 9>/var/lock/dbshield-deploy.lock
+  flock -w 600 9 || fail "No se pudo obtener el bloqueo (despliegue en curso)."
+  DAILY=/opt/dbshield/backups/daily
+  mkdir -p "$DAILY"
+  FILE="$DAILY/dbshield-$(date -u +%Y%m%d-%H%M%S).dump"
+  docker exec dbshield-internal-db-1 sh -c 'pg_dump -U "$POSTGRES_USER" -d dbshield -Fc' > "$FILE.tmp"
+  mv "$FILE.tmp" "$FILE"
+  sha256sum "$FILE" | sed "s#$DAILY/##" > "$FILE.sha256"
+  ls -1t "$DAILY"/*.dump | tail -n +8 | while read -r old; do rm -f "$old" "$old.sha256"; done
+  echo "$(date -u +%Y%m%d-%H%M%S) backup $(basename "$FILE") $(stat -c %s "$FILE")" >> /opt/dbshield/backups.log
+  cat "$FILE"
+  exit 0
+fi
+
+exec 9>/var/lock/dbshield-deploy.lock
+flock -n 9 || fail "Ya hay otro despliegue en curso."
 STAMP=$(date -u +%Y%m%d-%H%M%S)
 BACKUP="$BACKUP_ROOT/$STAMP-${COMMIT:0:7}"
 WORK=$(mktemp -d /opt/dbshield/.deploy-in.XXXXXX)
