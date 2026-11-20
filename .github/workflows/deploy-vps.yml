@@ -95,8 +95,11 @@ jobs:
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
         run: |
           install -m 700 -d ~/.ssh
-          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          # Normaliza la llave: quita BOM y finales de línea de Windows (\r) que agrega
+          # PowerShell al cargar el secret con "... | gh secret set".
+          printf '%s\n' "$VPS_SSH_KEY" | sed -e '1s/^\xEF\xBB\xBF//' -e 's/\r$//' | sed '/^[[:space:]]*$/d' > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
+          ssh-keygen -y -f ~/.ssh/deploy_key > /dev/null || { echo "::error::VPS_SSH_KEY no es una llave privada OpenSSH válida."; exit 1; }
           printf '%s\n' "$VPS_KNOWN_HOST" > ~/.ssh/known_hosts
           ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
               -o ServerAliveInterval=15 "$VPS_USER@$VPS_HOST" "$GITHUB_SHA" < dbshield-release.tar.gz
