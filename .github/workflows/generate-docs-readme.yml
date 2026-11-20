@@ -8,6 +8,8 @@ on:
       - "backend/src/main/resources/db/migration/**"
       - "database/**"
       - "scripts/generate_readme_docs.py"
+      - "Diccionario de datos - DB-SHIELD.docx"
+      - ".github/workflows/generate-docs-readme.yml"
   workflow_dispatch:
 
 permissions:
@@ -36,19 +38,19 @@ jobs:
       - name: "Validar Cambios en README.md"
         id: git_check
         run: |
-          git status --porcelain README.md
-          if [ -n "$(git status --porcelain README.md)" ]; then
+          git status --porcelain README.md docs/diccionario
+          if [ -n "$(git status --porcelain README.md docs/diccionario)" ]; then
             echo "CHANGES=true" >> $GITHUB_OUTPUT
           else
             echo "CHANGES=false" >> $GITHUB_OUTPUT
           fi
 
       - name: "Commit y Push Automático de Documentación Actualizada"
-        if: steps:git_check.outputs.CHANGES == 'true'
+        if: steps.git_check.outputs.CHANGES == 'true'
         uses: stefanzweifel/git-auto-commit-action@v5
         with:
           commit_message: "docs(readme): sincronización automática de diccionario de datos y diagramas de arquitectura [skip ci]"
-          file_pattern: "README.md"
+          file_pattern: "README.md docs/diccionario/*"
           commit_user_name: "github-actions[bot]"
           commit_user_email: "github-actions[bot]@users.noreply.github.com"
 
@@ -58,8 +60,8 @@ jobs:
           # 📑 Reporte de Documentación Técnica Generada en README.md
 
           Se ha verificado y actualizado con éxito la documentación estructural del sistema DB-Shield:
-          - ✅ **Diccionario de Datos:** Tablas \`users\`, \`audit_logs\`, \`threats\`, \`database_connections\`, \`api_keys\` con tipos y constraints.
-          - ✅ **Diagrama de Entidad Relación (ERD):** Renderizado interactivo nativo en Mermaid.
+          - ✅ **Diccionario de Datos:** convertido desde `Diccionario de datos - DB-SHIELD.docx` (13 tablas de los esquemas `public` y `sistema`, funciones, relaciones, DTO y constantes).
+          - ✅ **Modelo Entidad-Relación:** diseño lógico y figura del diseño físico (`docs/diccionario/`).
           - ✅ **Diagrama de Clases:** Arquitectura Hexagonal (Domain, Ports, Adapters).
           - ✅ **Diagrama de Componentes:** Topología del sistema (Frontend, Proxies, Backend, Motores RDBMS).
           - ✅ **Diagrama de Despliegue:** Nube AWS / VPS con subredes públicas y privadas.
