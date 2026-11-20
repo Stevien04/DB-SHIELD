@@ -4,7 +4,8 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 COPY . .
-RUN VITE_API_URL=/api/v1 npm run build
+ARG VITE_GRAFANA_URL=http://localhost:3000
+RUN VITE_API_URL=/api/v1 VITE_GRAFANA_URL=$VITE_GRAFANA_URL npm run build
 
 # Stage 2: Serve
 FROM nginx:alpine

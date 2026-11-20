@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Activity, RefreshCcw, ScrollText, Database, Cpu, Trash2, Search } from 'lucide-react';
+import { Activity, RefreshCcw, ScrollText, Database, Cpu, Trash2, Search, BarChart3, ExternalLink } from 'lucide-react';
 import api from '../services/api';
 
 type Telemetry = {
@@ -17,6 +17,26 @@ type CacheResponse = { provider: string; ttlSeconds: number; caches: CacheItem[]
 
 const card = { border: '1px solid #e2e8f0', padding: 16, borderRadius: 10, background: '#f8fafc' } as const;
 const button = { padding: '9px 14px', border: '1px solid #cbd5e1', borderRadius: 8, cursor: 'pointer', display: 'flex', gap: 8, alignItems: 'center', background: 'white' } as const;
+type ServiceStatus = { available: boolean | null; detail: string; version?: string };
+type MonitoringStatus = { grafana: ServiceStatus; prometheus: ServiceStatus };
+
+// URL de Grafana accesible desde el navegador, fijada en el build (VITE_GRAFANA_URL). Solo http/https.
+const GRAFANA_DASHBOARD_URL = (() => {
+    const raw = (import.meta.env.VITE_GRAFANA_URL || '').trim();
+    if (!raw) return null;
+    try {
+        const u = new URL(raw);
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+        return `${u.origin}${u.pathname.replace(/\/$/, '')}/d/dbshield-observabilidad`;
+    } catch { return null; }
+})();
+const statusPill = (label: string, s?: ServiceStatus) => {
+    const [bg, fg, text] = !s ? ['#f1f5f9', '#64748b', 'comprobando…']
+        : s.available === true ? ['#dcfce7', '#166534', 'disponible']
+        : s.available === false ? ['#fee2e2', '#991b1b', 'no disponible'] : ['#f1f5f9', '#64748b', 'sin verificar'];
+    return <span title={s?.detail} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 999, background: bg, color: fg, fontSize: 13, fontWeight: 600 }}>
+        <span style={{ width: 8, height: 8, borderRadius: '50%', background: fg }} />{label} {text}</span>;
+};
 const mib = (b: number) => `${(b / 1048576).toFixed(0)} MiB`;
 const pct = (v: number | null | undefined) => v == null ? 'No disponible' : `${v.toFixed(1)} %`;
 const ms = (v: number | null | undefined) => v == null ? 'Sin peticiones' : `${v.toFixed(1)} ms`;
@@ -40,6 +60,18 @@ export default function Observability() {
     const [error, setError] = useState('');
     const [notice, setNotice] = useState('');
     const [loading, setLoading] = useState(false);
+    const [monitoring, setMonitoring] = useState<MonitoringStatus | undefined>();
+    const [monitoringError, setMonitoringError] = useState(false);
+
+    const loadMonitoring = useCallback(async () => {
+        try { setMonitoring((await api.get<MonitoringStatus>('/admin/observability/monitoring')).data); setMonitoringError(false); }
+        catch { setMonitoringError(true); }
+    }, []);
+    useEffect(() => {
+        void loadMonitoring();
+        const id = window.setInterval(() => void loadMonitoring(), 30000);
+        return () => window.clearInterval(id);
+    }, [loadMonitoring]);
 
     const reload = useCallback(async () => {
         setLoading(true); setError('');
@@ -74,7 +106,19 @@ export default function Observability() {
     const heapPct = telemetry?.heapMaxBytes ? telemetry.heapUsedBytes / telemetry.heapMaxBytes * 100 : null;
 
     return <div style={{ padding: '30px', color: '#17233a', maxWidth: '1150px' }}>
-        <h1 style={{ fontSize: '1.9rem', marginBottom: 8, display: 'flex', gap: 10, alignItems: 'center' }}><Activity size={28} color="#0284c7" /> Observabilidad</h1>
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', marginBottom: 8 }}>
+            <h1 style={{ fontSize: '1.9rem', margin: 0, display: 'flex', gap: 10, alignItems: 'center' }}><Activity size={28} color="#0284c7" /> Observabilidad</h1>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                {monitoringError ? <span style={{ fontSize: 13, color: '#64748b' }}>No se pudo verificar el estado de Grafana.</span>
+                    : <>{statusPill('Grafana', monitoring?.grafana)}{statusPill('Prometheus', monitoring?.prometheus)}</>}
+                {GRAFANA_DASHBOARD_URL
+                    ? <a href={GRAFANA_DASHBOARD_URL} target="_blank" rel="noopener noreferrer" title="Abre el dashboard de Grafana en una nueva pestaña"
+                        style={{ ...button, background: '#0f172a', color: 'white', borderColor: '#0f172a', textDecoration: 'none', fontWeight: 600 }}>
+                        <BarChart3 size={16} /> Abrir Grafana <ExternalLink size={14} /></a>
+                    : <button disabled title="Configura VITE_GRAFANA_URL en el build del frontend" style={{ ...button, cursor: 'not-allowed', opacity: 0.6 }}>
+                        <BarChart3 size={16} /> Abrir Grafana</button>}
+            </div>
+        </div>
         <p style={{ color: '#64748b', marginBottom: 18 }}>Telemetría del proceso backend, logs de aplicación con identificador de petición y estado de la caché. Los mismos datos se exportan a Prometheus/Grafana.</p>
 
         <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap', alignItems: 'center' }}>

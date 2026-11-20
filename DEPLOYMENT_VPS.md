@@ -113,3 +113,23 @@ V7 crea claves API por propietario y conexión. Claves aleatorias, huella SHA-25
 Pasaron 23 pruebas Java y pruebas reales de HTTP/HTTPS con Aiven: consulta parametrizada, SQL peligroso usado como dato, ataque bloqueado 406/42501, clave inválida/revocada, aislamiento entre conexiones y escritura autorizada sobre cero filas. Claves de prueba revocadas. Documentación y ejemplos en `API_INTEGRATION.md`.
 
 Respaldo anterior: `/opt/dbshield/backups/antes-api-integracion.sql`, `backend.antes-api-integracion.jar`, `compose.antes-api-integracion.yml` y `nginx.antes-api-integracion.conf`.
+
+## Grafana publicado en /grafana/ (solo administrador)
+
+Grafana se publica a traves de Nginx en `https://<host>/grafana/` (solo HTTPS; las peticiones HTTP se redirigen). El contenedor sigue ligado a `127.0.0.1:3000` y Grafana exige su propio inicio de sesion; el boton **Abrir Grafana** de Observabilidad solo lo ve `ADMIN_DBA`.
+
+1. En `.env` del directorio activo: `VITE_GRAFANA_URL=https://<host>/grafana` y `GRAFANA_ADMIN_PASSWORD`.
+2. Copiar `deploy-vps-nginx.conf` como `nginx.conf` y `deploy-vps-compose.yml` como `compose.yml` (con `monitoring/`).
+3. Compilar el frontend localmente con la misma URL y subirlo a `frontend-live`:
+   `cd frontend && VITE_API_URL=/api/v1 VITE_GRAFANA_URL=https://<host>/grafana npm run build`
+4. Aplicar: `docker compose -f compose.yml up -d prometheus grafana backend` y `docker compose -f compose.yml exec -T frontend nginx -t && docker compose -f compose.yml exec -T frontend nginx -s reload`.
+5. Comprobar: `curl -sk https://<host>/grafana/api/health` debe devolver `"database": "ok"`.
+
+### Inicio de sesion con Google en Grafana
+
+Google no acepta direcciones IP en las URI de redireccion OAuth (salvo localhost): con `https://31.220.88.80` no funciona. Se necesita un nombre de host con certificado TLS valido (dominio propio o, por ejemplo, `31-220-88-80.sslip.io`). Con el host listo:
+
+- `VITE_GRAFANA_URL=https://<host>/grafana`
+- `GRAFANA_ADMIN_EMAIL=<correo Google del admin>`, `GRAFANA_GOOGLE_ENABLED=true`, `GRAFANA_GOOGLE_CLIENT_SECRET=<secret>`
+- En Google Cloud, URI de redireccion autorizada: `https://<host>/grafana/login/google`.
+- Acceso con contraseña de respaldo: `https://<host>/grafana/login?disableAutoLogin=true`.

@@ -73,7 +73,7 @@ python monitoring/check_live.py
 
 **Acceso a la aplicación:** http://localhost
 
-**Acceso a Grafana:** http://localhost:3000
+**Acceso a Grafana:** http://localhost:3000 (o el puerto definido en `GRAFANA_HOST_PORT`). También desde el botón **Abrir Grafana** en Observabilidad; su URL se configura con `VITE_GRAFANA_URL` en `.env` (dirección accesible desde el navegador). Usuario y contraseña: `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD`. Para que el admin entre con su cuenta de Google: `GRAFANA_ADMIN_EMAIL` (su correo de Google), `GRAFANA_GOOGLE_ENABLED=true`, `GRAFANA_GOOGLE_CLIENT_SECRET` y la URI de redirección `<VITE_GRAFANA_URL>/login/google` registrada en Google Cloud. Solo pueden entrar cuentas que ya existen en Grafana (no se crean usuarios nuevos). Para usar el formulario de contraseña: `/login?disableAutoLogin=true`.
 
 ## Consideraciones de seguridad
 

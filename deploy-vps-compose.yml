@@ -58,6 +58,8 @@ services:
       DBSHIELD_TELEGRAM_COMMANDS_ENABLED: ${DBSHIELD_TELEGRAM_COMMANDS_ENABLED:-true}
       DBSHIELD_TELEGRAM_ZONE: ${DBSHIELD_TELEGRAM_ZONE:-America/Lima}
       DBSHIELD_INTERNAL_HOST: sql-proxy
+      GRAFANA_INTERNAL_URL: http://grafana:3000/grafana
+      PROMETHEUS_INTERNAL_URL: http://prometheus:9090
       DBSHIELD_PROXY_HOST: sql-proxy
       DBSHIELD_PROXY_EVENTS_DIR: /proxy-events
       DBSHIELD_PUBLIC_HOST: 31.220.88.80
@@ -196,6 +198,22 @@ services:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Configura GRAFANA_ADMIN_PASSWORD en .env}
       GF_USERS_ALLOW_SIGN_UP: "false"
+      # URL publica de Grafana (la misma que abre el boton). Google redirige a <URL>/login/google.
+      GF_SERVER_ROOT_URL: ${VITE_GRAFANA_URL:?Configura VITE_GRAFANA_URL en .env (ej. https://<host>/grafana)}
+      # Publicado por Nginx en /grafana/ (ver nginx.conf); solo por HTTPS.
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_SECURITY_COOKIE_SECURE: "true"
+      # Correo del admin de Grafana: debe ser la cuenta de Google real del administrador.
+      GF_SECURITY_ADMIN_EMAIL: ${GRAFANA_ADMIN_EMAIL:-admin@localhost}
+      # Inicio de sesion con Google (opcional). Solo entran cuentas que YA existen en Grafana:
+      # no se crean usuarios nuevos y el correo verificado por Google se asocia al admin.
+      GF_AUTH_GOOGLE_ENABLED: ${GRAFANA_GOOGLE_ENABLED:-false}
+      GF_AUTH_GOOGLE_CLIENT_ID: ${GRAFANA_GOOGLE_CLIENT_ID:-${GOOGLE_CLIENT_ID:-}}
+      GF_AUTH_GOOGLE_CLIENT_SECRET: ${GRAFANA_GOOGLE_CLIENT_SECRET:-}
+      GF_AUTH_GOOGLE_SCOPES: openid email profile
+      GF_AUTH_GOOGLE_ALLOW_SIGN_UP: "false"
+      GF_AUTH_OAUTH_ALLOW_INSECURE_EMAIL_LOOKUP: ${GRAFANA_GOOGLE_ENABLED:-false}
+      GF_AUTH_OAUTH_AUTO_LOGIN: ${GRAFANA_GOOGLE_ENABLED:-false}
     volumes:
       - grafana-data:/var/lib/grafana
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro

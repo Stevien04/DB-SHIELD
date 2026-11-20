@@ -178,7 +178,7 @@ export default function TelegramNotifications() {
 
         {admin && <AdminTelegram />}
 
-        <GuideButton href="/Guia_Telegram_DB-Shield.pdf" label="Guía: conectar Telegram" title="Guía: cómo conectar Telegram a DB-Shield" />
+        {!admin && <GuideButton href="/Guia_Telegram_DB-Shield.pdf" label="Guía: conectar Telegram" title="Guía: cómo conectar Telegram a DB-Shield" />}
     </div>;
 }
 
