@@ -1,0 +1,66 @@
+spring:
+  application:
+    name: dbshield-backend
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:}
+      connect-timeout: 2s
+      timeout: 2s
+  datasource:
+    url: jdbc:h2:file:./dbshield;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH
+    username: sa
+    password: ${LOCAL_DB_PASSWORD:}
+    driver-class-name: org.h2.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+
+server:
+  port: 8080
+
+jwt:
+  secret: ${JWT_SECRET}
+  expiration-ms: 86400000
+
+# Solo se exponen health y prometheus. En Docker, el puerto de gestion
+# se configura como 9091 y NO se publica hacia internet.
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      show-details: never
+  metrics:
+    tags:
+      application: dbshield-backend
+
+# En ejecucion local se mantiene apagado; Docker Compose lo habilita con Redis.
+# Los contadores se reservan atomicamente antes de comprobar contrasenas;
+# se restablecen cuando el usuario inicia sesion correctamente.
+dbshield:
+  redis:
+    enabled: ${DBSHIELD_REDIS_ENABLED:false}
+    max-attempts: ${DBSHIELD_REDIS_MAX_ATTEMPTS:5}
+    window-seconds: ${DBSHIELD_REDIS_WINDOW_SECONDS:600}
+    lock-seconds: ${DBSHIELD_REDIS_LOCK_SECONDS:600}
+
+  # Integracion con Telegram: alertas de seguridad al celular del administrador.
+  # Queda inactiva si falta el token o el chat; DB-Shield funciona igual.
+  telegram:
+    enabled: ${DBSHIELD_TELEGRAM_ENABLED:true}
+    bot-token: ${TELEGRAM_BOT_TOKEN:}
+    chat-id: ${TELEGRAM_CHAT_ID:}
+    cooldown-seconds: ${DBSHIELD_TELEGRAM_COOLDOWN_SECONDS:60}
+    commands-enabled: ${DBSHIELD_TELEGRAM_COMMANDS_ENABLED:true}
+    zone: ${DBSHIELD_TELEGRAM_ZONE:America/Lima}
+
+  cors:
+    allowed-origins: ${DBSHIELD_ALLOWED_ORIGINS:http://localhost,http://localhost:80,http://localhost:5173,http://127.0.0.1:5173}
