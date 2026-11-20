@@ -1,0 +1,6 @@
+.terraform/
+.terraform.lock.hcl
+ci-out/
+tfplan
+ci_override.tf
+*.tfstate*

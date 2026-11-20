@@ -4,6 +4,9 @@
 # ==============================================================================
 
 # 1. Red y Conectividad (VPC y Subredes)
+# Excepción documentada: VPC Flow Logs requiere CloudWatch Logs + rol IAM con costo
+# recurrente; la telemetría de red se obtiene de Prometheus/Grafana en la instancia.
+#tfsec:ignore:aws-ec2-require-vpc-flow-logs-for-all-vpcs
 resource "aws_vpc" "dbshield_vpc" {
   cidr_block           = var.vpc_cidr
   enable_dns_hostnames = true
@@ -23,9 +26,11 @@ resource "aws_internet_gateway" "dbshield_igw" {
 }
 
 resource "aws_subnet" "public_subnet" {
-  vpc_id                  = aws_vpc.dbshield_vpc.id
-  cidr_block              = var.public_subnet_cidr
-  availability_zone       = "${var.aws_region}a"
+  vpc_id            = aws_vpc.dbshield_vpc.id
+  cidr_block        = var.public_subnet_cidr
+  availability_zone = "${var.aws_region}a"
+  # Excepción documentada: subred pública del servidor web (Nginx 80/443).
+  #tfsec:ignore:aws-ec2-no-public-ip-subnet
   map_public_ip_on_launch = true
 
   tags = {
@@ -77,13 +82,14 @@ resource "aws_security_group" "app_sg" {
   description = "Reglas de entrada y salida para el servidor DB-Shield (VPS)"
   vpc_id      = aws_vpc.dbshield_vpc.id
 
-  # HTTP / HTTPS Frontend y Backend API
+  # Excepción documentada: un servidor web público debe aceptar HTTP/HTTPS desde Internet
+  # (HTTP solo redirige a HTTPS en Nginx).
   ingress {
-    description = "HTTP Nginx"
+    description = "HTTP Nginx (redireccion a HTTPS)"
     from_port   = 80
     to_port     = 80
     protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
+    cidr_blocks = ["0.0.0.0/0"] #tfsec:ignore:aws-ec2-no-public-ingress-sgr
   }
 
   ingress {
@@ -91,25 +97,28 @@ resource "aws_security_group" "app_sg" {
     from_port   = 443
     to_port     = 443
     protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
+    cidr_blocks = ["0.0.0.0/0"] #tfsec:ignore:aws-ec2-no-public-ingress-sgr
   }
 
-  # Proxy SQL con filtrado de amenazas en tiempo real
+  # Excepción documentada: el proxy SQL es el punto de entrada protegido para clientes
+  # externos; autentica y filtra cada consulta antes de llegar a la base.
   ingress {
     description = "DB-Shield SQL Proxy Gateway"
     from_port   = 6543
     to_port     = 6543
     protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
+    cidr_blocks = ["0.0.0.0/0"] #tfsec:ignore:aws-ec2-no-public-ingress-sgr
   }
 
-  # Salida permitida a Internet
+  # Excepción documentada: salida necesaria para actualizaciones del sistema, imágenes
+  # Docker, certificados Let's Encrypt e integraciones (Jira, Telegram, Google).
   egress {
+    description      = "Salida a Internet (actualizaciones e integraciones)"
     from_port        = 0
     to_port          = 0
     protocol         = "-1"
-    cidr_blocks      = ["0.0.0.0/0"]
-    ipv6_cidr_blocks = ["::/0"]
+    cidr_blocks      = ["0.0.0.0/0"] #tfsec:ignore:aws-ec2-no-public-egress-sgr
+    ipv6_cidr_blocks = ["::/0"]      #tfsec:ignore:aws-ec2-no-public-egress-sgr
   }
 
   tags = {
@@ -130,11 +139,13 @@ resource "aws_security_group" "db_sg" {
     security_groups = [aws_security_group.app_sg.id]
   }
 
+  # La base no necesita salir a Internet: solo responde dentro de la VPC.
   egress {
+    description = "Salida restringida a la VPC"
     from_port   = 0
     to_port     = 0
     protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
+    cidr_blocks = [var.vpc_cidr]
   }
 
   tags = {
@@ -152,10 +163,13 @@ resource "aws_db_subnet_group" "db_subnet_group" {
   }
 }
 
+# Excepción documentada: Performance Insights se omite por costo; el rendimiento se
+# observa con las métricas de Prometheus/Grafana.
+#tfsec:ignore:aws-rds-enable-performance-insights
 resource "aws_db_instance" "postgresql_instance" {
   identifier             = "dbshield-postgres-instance"
   engine                 = "postgres"
-  engine_version         = "15.4"
+  engine_version         = "16"
   instance_class         = var.db_instance_class
   allocated_storage      = var.db_allocated_storage
   max_allocated_storage  = 100
@@ -167,7 +181,9 @@ resource "aws_db_instance" "postgresql_instance" {
   db_subnet_group_name   = aws_db_subnet_group.db_subnet_group.name
   vpc_security_group_ids = [aws_security_group.db_sg.id]
   skip_final_snapshot    = true
-  deletion_protection    = false
+  deletion_protection    = true
+
+  iam_database_authentication_enabled = true
 
   backup_retention_period = 7
   backup_window           = "03:00-04:00"
@@ -193,6 +209,12 @@ resource "aws_instance" "app_server" {
     delete_on_termination = true
   }
 
+  # IMDSv2 obligatorio: evita el robo de credenciales por SSRF al servicio de metadatos.
+  metadata_options {
+    http_endpoint = "enabled"
+    http_tokens   = "required"
+  }
+
   user_data = <<-EOF
               #!/bin/bash
               apt-get update -y
@@ -208,13 +230,16 @@ resource "aws_instance" "app_server" {
 }
 
 # 5. Bucket S3 Seguro para Estrategia de Copias de Seguridad (Disaster Recovery)
+# Excepción documentada: el registro de accesos requiere un segundo bucket; el acceso
+# al bucket queda bloqueado al público y auditado por AWS CloudTrail.
+#tfsec:ignore:aws-s3-enable-bucket-logging
 resource "aws_s3_bucket" "backups_bucket" {
   bucket        = "dbshield-database-backups-${var.environment}"
   force_destroy = false
 
   tags = {
-    Name        = "dbshield-database-backups"
-    Purpose     = "Disaster Recovery"
+    Name          = "dbshield-database-backups"
+    Purpose       = "Disaster Recovery"
     RetentionDays = "30"
   }
 }
@@ -226,6 +251,9 @@ resource "aws_s3_bucket_versioning" "backups_versioning" {
   }
 }
 
+# Excepción documentada: SSE-S3 (AES256) es suficiente; además los respaldos se cifran
+# antes de salir del servidor (CMS AES-256 + RSA-4096, workflow 03).
+#tfsec:ignore:aws-s3-encryption-customer-key
 resource "aws_s3_bucket_server_side_encryption_configuration" "backups_encryption" {
   bucket = aws_s3_bucket.backups_bucket.id
 
@@ -234,4 +262,13 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "backups_encryptio
       sse_algorithm = "AES256"
     }
   }
+}
+
+# Bloqueo total de acceso público al bucket de respaldos.
+resource "aws_s3_bucket_public_access_block" "backups_public_access" {
+  bucket                  = aws_s3_bucket.backups_bucket.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
 }

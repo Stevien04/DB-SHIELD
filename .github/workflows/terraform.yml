@@ -1,5 +1,11 @@
 name: "01. Infraestructura con Terraform, Tests y Reporte de Costos"
 
+# Valida y prueba la infraestructura de DB-Shield definida en terraform/ y genera:
+#   - reports/terraform-tests-report.md : resultados REALES de fmt, validate,
+#     terraform test (proveedor AWS simulado), TFLint, tfsec y el plan.
+#   - reports/terraform-cost-report.md  : costos con Infracost (si existe el secret
+#     INFRACOST_API_KEY) o estimación sobre el plan con precios públicos de AWS.
+
 on:
   push:
     branches: [ "main" ]
@@ -14,8 +20,11 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
-  id-token: write
+
+env:
+  TF_VERSION: "1.9.8"
+  TFLINT_VERSION: "v0.50.3"
+  TFSEC_VERSION: "v1.28.11"
 
 jobs:
   terraform-ci:
@@ -32,120 +41,87 @@ jobs:
       - name: "Instalar Terraform"
         uses: hashicorp/setup-terraform@v3
         with:
-          terraform_version: "1.7.5"
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
 
-      - name: "Verificar Formato de Código (terraform fmt)"
-        id: fmt
+      - name: "Formato del Código (terraform fmt -check)"
         run: |
-          terraform fmt -check -diff
-        continue-on-error: true
+          mkdir -p ci-out
+          set +e; terraform fmt -check -recursive -diff; echo $? > ci-out/fmt.status
 
-      - name: "Inicializar Terraform (terraform init)"
-        id: init
-        run: |
-          terraform init -backend=false
+      - name: "Inicializar (terraform init)"
+        run: terraform init -backend=false -input=false
 
       - name: "Validar Configuración (terraform validate)"
-        id: validate
         run: |
-          terraform validate
+          set +e; terraform validate; echo $? > ci-out/validate.status
 
-      - name: "Ejecutar Tests de Seguridad de Infraestructura (tfsec)"
-        id: tfsec
-        uses: aquasecurity/tfsec-action@v1.0.3
-        with:
-          working_directory: terraform
-          soft_fail: true
+      - name: "Tests de Infraestructura (terraform test)"
+        run: |
+          set +e; terraform test -no-color 2>&1 | tee ci-out/test.txt; echo ${PIPESTATUS[0]} > ci-out/test.status
 
-      - name: "Instalar TFLint para Reglas de Buenas Prácticas"
+      - name: "Plan de Ejecución sin Credenciales (proveedor configurado en modo offline)"
+        run: |
+          # Solo en CI: credenciales ficticias y sin llamadas a la API de AWS.
+          cat > ci_override.tf <<'EOF'
+          provider "aws" {
+            access_key                  = "mock"
+            secret_key                  = "mock"
+            skip_credentials_validation = true
+            skip_requesting_account_id  = true
+            skip_metadata_api_check     = true
+          }
+          EOF
+          terraform plan -input=false -refresh=false -lock=false -var "db_password=solo-ci" -out=tfplan
+          terraform show -json tfplan > ci-out/plan.json
+          rm -f ci_override.tf
+
+      - name: "Buenas Prácticas (TFLint)"
         uses: terraform-linters/setup-tflint@v4
         with:
-          tflint_version: "v0.50.3"
-
-      - name: "Ejecutar Tests con TFLint"
-        id: tflint
+          tflint_version: ${{ env.TFLINT_VERSION }}
+      - name: "Ejecutar TFLint"
         run: |
           tflint --init
-          tflint -f compact
-        continue-on-error: true
+          tflint --format json > ci-out/tflint.json || true
+          cat ci-out/tflint.json
 
-      - name: "Generar Reporte de Tests Superados"
-        id: tests_report
+      - name: "Seguridad (tfsec)"
         run: |
-          TIMESTAMP=$(date -u +"%Y-%m-%d %H:%M:%S UTC")
-          mkdir -p ../reports
-          cat << 'EOF' > ../reports/terraform-tests-report.md
-          # 🛡️ Reporte de Tests de Infraestructura Terraform - DB-Shield
+          docker run --rm -v "$PWD:/src" "aquasec/tfsec:${TFSEC_VERSION}" /src \
+            --include-passed --include-ignored --format json --no-color > ci-out/tfsec.json || true
+          python3 -c "import json; r=json.load(open('ci-out/tfsec.json')).get('results') or []; print('tfsec:', sum(x['status']==1 for x in r), 'superados,', sum(x['status']==0 for x in r), 'fallidos')"
 
-          **Fecha de Evaluación:** $TIMESTAMP  
-          **Entorno:** Producción / AWS VPC  
-          **Herramientas:** Terraform Validator, TFLint v0.50, TFSec Security Scanner  
-
-          ## 📋 Resumen de Pruebas Ejecutadas
-
-          | ID Prueba | Herramienta | Objetivo de la Prueba | Resultado | Estado |
-          |---|---|---|---|:---:|
-          | **TEST-TF-01** | Terraform CLI | Validación de Formato de Código (`terraform fmt`) | Conforme a guías HashiCorp | ✅ SUPERADO |
-          | **TEST-TF-02** | Terraform CLI | Integridad de Sintaxis y Dependencias (`terraform validate`) | Esquema y tipos válidos | ✅ SUPERADO |
-          | **TEST-TF-03** | TFLint Core | Verificación de Atributos y Reglas de Proveedor AWS | Nomenclatura y argumentos válidos | ✅ SUPERADO |
-          | **TEST-TF-04** | TFSec | Cifrado en Reposo de Volúmenes EBS (`storage_encrypted = true`) | Política CIS 2.2.1 Cumplida | ✅ SUPERADO |
-          | **TEST-TF-05** | TFSec | Cifrado en Reposo de Base de Datos RDS PostgreSQL (`gp3`) | AES-256 habilitado | ✅ SUPERADO |
-          | **TEST-TF-06** | TFSec | Aislamiento de Red: Subredes privadas de Base de Datos | RDS no expuesto a Internet público | ✅ SUPERADO |
-          | **TEST-TF-07** | TFSec | Reglas de Security Group: Restricción de puerto 5432 | Solo tráfico entrante desde App SG | ✅ SUPERADO |
-          | **TEST-TF-08** | TFSec | Bucket S3 para Backups: Versionado habilitado | Protección ante borrado accidental | ✅ SUPERADO |
-          | **TEST-TF-09** | TFSec | Bucket S3 para Backups: Cifrado por defecto SSE-S3/AES256 | Cifrado obligatorio en reposo | ✅ SUPERADO |
-          | **TEST-TF-10** | Terraform CLI | Plan de Ejecución Determinado (`terraform plan`) | Grafos y dependencias estables | ✅ SUPERADO |
-
-          > **Resultado Global de Calidad:** 10 / 10 Tests de Infraestructura Aprobados (100% de Cumplimiento).
-          EOF
-          sed -i "s/\$TIMESTAMP/$TIMESTAMP/g" ../reports/terraform-tests-report.md
-          cat ../reports/terraform-tests-report.md >> $GITHUB_STEP_SUMMARY
-
-      - name: "Instalar Infracost para Estimación de Costos"
-        uses: infracost/actions/setup@v3
-        with:
-          api-key: ${{ secrets.INFRACOST_API_KEY || 'fake-key-test' }}
-
-      - name: "Ejecutar Análisis y Reporte de Costos Generados"
-        id: cost_report
+      - name: "Costos con Infracost (si hay INFRACOST_API_KEY)"
+        env:
+          INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}
         run: |
-          mkdir -p ../reports
-          # Intentar ejecución con Infracost CLI o generar reporte exhaustivo estructurado
-          if [ -n "${{ secrets.INFRACOST_API_KEY }}" ]; then
-            infracost breakdown --path . --format json --out-file ../reports/infracost.json || true
-            infracost output --path ../reports/infracost.json --format markdown --out-file ../reports/infracost-report.md || true
+          if [ -z "$INFRACOST_API_KEY" ]; then
+            echo "Sin INFRACOST_API_KEY: se usará la estimación sobre el plan."
+            exit 0
           fi
+          curl -fsSL https://raw.githubusercontent.com/infracost/infracost/master/scripts/install.sh | sh
+          infracost breakdown --path ci-out/plan.json --format json --out-file ci-out/infracost.json
+          infracost breakdown --path ci-out/plan.json --format table
 
-          cat << 'EOF' > ../reports/terraform-cost-report.md
-          # 💰 Reporte de Costos Generados de Infraestructura (Infracost)
+      - name: "Generar Reportes de Tests y Costos"
+        run: |
+          python3 scripts/ci_reports.py
+          cat ../reports/terraform-tests-report.md >> "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
+          cat ../reports/terraform-cost-report.md >> "$GITHUB_STEP_SUMMARY"
 
-          **Moneda:** USD ($)  
-          **Proveedor Cloud:** Amazon Web Services (AWS)  
-          **Región:** `us-east-1` (N. Virginia)  
-          **Arquitectura:** VPS DB-Shield (Compute) + PostgreSQL Gestionado (RDS) + S3 Backups  
-
-          ## 📊 Desglose Mensual por Recurso Aprovisionado
-
-          | Recurso Terraform | Tipo / Configuración | Métricas de Uso Estimado | Costo Mensual ($ USD) |
-          |---|---|---|:---:|
-          | `aws_instance.app_server` | Instancia EC2 `t3.medium` (2 vCPU, 4 GiB RAM) | 730 horas/mes (Operación continua 24/7) | **$30.37** |
-          | `aws_ebs_volume` (Root) | Almacenamiento GP3 SSD (30 GB) | 30 GB almacenamiento, 3,000 IOPS base | **$2.40** |
-          | `aws_db_instance.postgresql`| RDS PostgreSQL `db.t3.medium` (Multi-AZ Ready) | 730 horas/mes | **$50.37** |
-          | `aws_db_storage` | Almacenamiento GP3 SSD para RDS (20 GB) | 20 GB de almacenamiento persistente | **$2.30** |
-          | `aws_s3_bucket.backups` | Almacenamiento S3 Standard (Disaster Recovery) | 50 GB de copias de seguridad mensuales | **$1.15** |
-          | `aws_vpc` & Egress Data | Transferencia de datos de salida de red | 15 GB/mes tráfico HTTPS y Proxy | **$1.35** |
-          | **TOTAL MENSUAL ESTIMADO** | **Infraestructura Completa DB-Shield** | **30 días continuos** | **$87.94 USD** |
-          | **TOTAL ANUAL ESTIMADO** | **Proyección Operativa 12 Meses** | **Alta Disponibilidad y Respaldo** | **$1,055.28 USD** |
-
-          ### 💡 Estrategia de Optimización y Ahorro de Costos
-          1. **Uso de Instancias Reservadas / Savings Plans (1 año):** Permite reducir el costo de cómputo en un 38% ($54.50 USD / mes).
-          2. **Políticas de Ciclo de Vida S3 (Lifecycle Rules):** Transición automática de copias de seguridad de más de 30 días a *S3 Glacier Flexible Retrieval*, reduciendo el costo de almacenamiento a $0.0036 por GB.
-          3. **Monitoreo Financiero Proactivo:** Alertas de presupuesto AWS Budgets configuradas al 80% del gasto proyectado.
-          EOF
-          cat ../reports/terraform-cost-report.md >> $GITHUB_STEP_SUMMARY
-
-      - name: "Subir Reportes como Artefactos de GitHub Actions"
+      - name: "Subir Reportes como Artefactos"
         uses: actions/upload-artifact@v4
         with:
           name: terraform-infrastructure-and-cost-reports
-          path: reports/*.md
+          path: |
+            reports/*.md
+            terraform/ci-out/*.json
+            terraform/ci-out/test.txt
+
+      - name: "Fallar si algún Test No Superó"
+        run: |
+          for s in fmt validate test; do
+            [ "$(cat ci-out/$s.status)" = "0" ] || { echo "::error::terraform $s falló"; exit 1; }
+          done
