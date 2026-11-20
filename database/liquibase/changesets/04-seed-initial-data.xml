@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+  xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+         http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+  <!-- ===================================================================== -->
+  <!-- CHANGESET 04: Carga Inicial de Datos Semilla (Seeds)                   -->
+  <!-- ===================================================================== -->
+
+  <changeSet id="04-seed-admin-user" author="Stevie_Marca_Soanny_Rivas">
+    <comment>Creación del usuario DBA administrador inicial con BCrypt hash</comment>
+    <insert tableName="users">
+      <column name="username" value="admin"/>
+      <column name="password" value="$2a$10$vI8aWBnW3fID.ZQ4/zo1G.q1lR5.J9eE7x9C6b6oA4k9Y1x6.PqG6"/>
+      <column name="role" value="ADMIN_DBA"/>
+      <column name="is_active" valueBoolean="true"/>
+      <column name="full_name" value="Administrador DBA DB-Shield"/>
+      <column name="country" value="Peru"/>
+      <column name="city" value="Tacna"/>
+      <column name="created_at" valueDate="2026-01-01T00:00:00"/>
+    </insert>
+    <rollback>
+      <delete tableName="users">
+        <where>username = 'admin'</where>
+      </delete>
+    </rollback>
+  </changeSet>
+
+  <changeSet id="04-seed-genesis-audit-log" author="Stevie_Marca_Soanny_Rivas">
+    <comment>Registro bloque génesis de la bitácora inmutable Chained Hashing</comment>
+    <insert tableName="audit_logs">
+      <column name="username" value="SYSTEM"/>
+      <column name="action" value="GENESIS_BLOCK_INITIALIZED"/>
+      <column name="details" value="Inicialización formal de la bitácora criptográfica inmutable de DB-Shield mediante Liquibase."/>
+      <column name="previous_hash" value="0000000000000000000000000000000000000000000000000000000000000000"/>
+      <column name="current_hash" value="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"/>
+    </insert>
+    <rollback>
+      <delete tableName="audit_logs">
+        <where>action = 'GENESIS_BLOCK_INITIALIZED'</where>
+      </delete>
+    </rollback>
+  </changeSet>
+
+</databaseChangeLog>

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+  xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+         http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+  <!-- ===================================================================== -->
+  <!-- CHANGESET 03: Índices de Desempeño para Cumplir SLA &lt; 2s            -->
+  <!-- ===================================================================== -->
+
+  <changeSet id="03-create-indexes-performance" author="Stevie_Marca_Soanny_Rivas">
+    <comment>Índices para búsquedas de auditoría, verificación de hash y estado de amenazas</comment>
+    
+    <createIndex indexName="idx_audit_logs_timestamp" tableName="audit_logs">
+      <column name="timestamp"/>
+    </createIndex>
+
+    <createIndex indexName="idx_audit_logs_hash" tableName="audit_logs">
+      <column name="current_hash"/>
+    </createIndex>
+
+    <createIndex indexName="idx_threats_status" tableName="threats">
+      <column name="status"/>
+    </createIndex>
+
+    <createIndex indexName="idx_threats_database_table" tableName="threats">
+      <column name="target_database"/>
+      <column name="target_table"/>
+    </createIndex>
+
+    <createIndex indexName="idx_connections_active" tableName="database_connections">
+      <column name="is_active"/>
+    </createIndex>
+    
+    <rollback>
+      <dropIndex indexName="idx_audit_logs_timestamp" tableName="audit_logs"/>
+      <dropIndex indexName="idx_audit_logs_hash" tableName="audit_logs"/>
+      <dropIndex indexName="idx_threats_status" tableName="threats"/>
+      <dropIndex indexName="idx_threats_database_table" tableName="threats"/>
+      <dropIndex indexName="idx_connections_active" tableName="database_connections"/>
+    </rollback>
+  </changeSet>
+
+</databaseChangeLog>
