@@ -1,0 +1,130 @@
+name: "07. Despliegue Continuo (CD) al VPS de Producción"
+
+# Compila backend y frontend y los despliega en https://db-shield.lat.
+# En el VPS, /opt/dbshield/deploy.sh (copia de deploy/vps-deploy.sh) respalda la base,
+# el jar y el frontend, publica la nueva versión, aplica las migraciones Flyway al
+# arrancar el backend, espera a que quede "healthy" y revierte solo si falla.
+#
+# Requiere el secret VPS_SSH_KEY: llave privada restringida en el VPS a ejecutar
+# únicamente el script de despliegue (ver DEPLOYMENT_VPS.md).
+
+on:
+  push:
+    branches: [ "main" ]
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "!frontend/dist/**"
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      VPS_SSH_KEY:
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "deploy-production"
+  cancel-in-progress: false
+
+env:
+  VPS_HOST: db-shield.lat
+  VPS_USER: root
+  # Huella pública del servidor (evita ataques de intermediario al conectarse).
+  VPS_KNOWN_HOST: "db-shield.lat ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIASKj+gGdyp24nV8/ZLVHQCW2nmOl82Mdwz6alcFzuWw"
+  PUBLIC_URL: https://db-shield.lat
+  VITE_GRAFANA_URL: https://db-shield.lat/grafana
+
+jobs:
+  deploy:
+    name: "Compilar y Desplegar en db-shield.lat"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: "Verificar Secret de Despliegue"
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          if [ -z "$VPS_SSH_KEY" ]; then
+            echo "::error title=Falta VPS_SSH_KEY::Configura el secret VPS_SSH_KEY (Settings > Secrets and variables > Actions). Ver DEPLOYMENT_VPS.md."
+            exit 1
+          fi
+
+      - name: "Clonar Repositorio"
+        uses: actions/checkout@v4
+
+      - name: "Configurar Java JDK 21"
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+          cache: "maven"
+
+      - name: "Compilar Backend (Spring Boot JAR)"
+        run: |
+          cd backend
+          mvn -B -q clean package -DskipTests
+          ls -lh target/*.jar
+
+      - name: "Configurar Node.js 20"
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: "frontend/package-lock.json"
+
+      - name: "Compilar Frontend (Vite + React)"
+        run: |
+          cd frontend
+          npm ci --no-audit --no-fund
+          rm -rf dist
+          npm run build
+
+      - name: "Empaquetar Artefactos"
+        run: |
+          mkdir -p package
+          cp backend/target/*.jar package/backend.jar
+          cp -a frontend/dist package/frontend
+          tar -czf dbshield-release.tar.gz -C package .
+          ls -lh dbshield-release.tar.gz
+
+      - name: "Desplegar en el VPS (respaldo, publicación, healthcheck y rollback)"
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$VPS_KNOWN_HOST" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
+              -o ServerAliveInterval=15 "$VPS_USER@$VPS_HOST" "$GITHUB_SHA" < dbshield-release.tar.gz
+
+      - name: "Verificación Pública del Sitio"
+        run: |
+          for path in / /api/v1/auth/google/config /grafana/login; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$PUBLIC_URL$path")
+            echo "$path -> $code"
+            [ "$code" = "200" ] || { echo "::error::$PUBLIC_URL$path respondió $code"; exit 1; }
+          done
+
+      - name: "Limpiar Llave"
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
+
+      - name: "Resumen del Despliegue"
+        if: always()
+        run: |
+          {
+            echo "# 🚀 Despliegue en producción"
+            echo
+            echo "| Dato | Valor |"
+            echo "|---|---|"
+            echo "| Commit | \`${GITHUB_SHA::7}\` |"
+            echo "| Destino | $PUBLIC_URL |"
+            echo "| Resultado | ${{ job.status }} |"
+            echo
+            echo "En el VPS se respaldó la base de datos, el backend y el frontend antes de publicar."
+            echo "Si el backend no queda *healthy*, el script restaura la versión anterior automáticamente."
+          } >> "$GITHUB_STEP_SUMMARY"

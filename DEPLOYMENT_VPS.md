@@ -133,3 +133,33 @@ Google no acepta direcciones IP en las URI de redireccion OAuth (salvo localhost
 - `GRAFANA_ADMIN_EMAIL=<correo Google del admin>`, `GRAFANA_GOOGLE_ENABLED=true`, `GRAFANA_GOOGLE_CLIENT_SECRET=<secret>`
 - En Google Cloud, URI de redireccion autorizada: `https://<host>/grafana/login/google`.
 - Acceso con contraseña de respaldo: `https://<host>/grafana/login?disableAutoLogin=true`.
+
+## Despliegue continuo desde GitHub Actions (workflow 07)
+
+Cada push a `main` que modifique `backend/` o `frontend/` ejecuta **07. Despliegue Continuo (CD) al VPS de Producción** (`.github/workflows/deploy-vps.yml`). También se puede lanzar a mano (*Run workflow*) y lo invoca el workflow 04 al publicar un release (`v*.*.*`).
+
+1. GitHub Actions compila el jar (Java 21) y el frontend (Node 20, `VITE_GRAFANA_URL=https://db-shield.lat/grafana`).
+2. Envía un `.tar.gz` (`backend.jar` + `frontend/`) por SSH a `db-shield.lat`, verificando la huella del servidor.
+3. En el VPS, `/opt/dbshield/deploy.sh` (copia de `deploy/vps-deploy.sh`):
+   - respalda la base (`pg_dump`), el jar y el frontend en `/opt/dbshield/backups/deploys/<fecha>-<commit>/` (conserva los 5 últimos);
+   - publica el jar y el frontend, recrea el backend (Flyway aplica migraciones pendientes) y espera a que quede `healthy`;
+   - si no queda sano, **restaura automáticamente** el jar y el frontend anteriores (la base no se revierte; el respaldo queda disponible);
+   - recarga Nginx y registra el resultado en `/opt/dbshield/deploys.log` y `/opt/dbshield/DEPLOYED_COMMIT`.
+4. El workflow verifica que `/`, `/api/v1/auth/google/config` y `/grafana/login` respondan 200.
+
+### Llave de despliegue
+
+La llave de GitHub Actions es exclusiva para este fin y está restringida en `/root/.ssh/authorized_keys`:
+
+```
+restrict,command="/opt/dbshield/deploy.sh" ssh-ed25519 AAAA... github-actions-dbshield-deploy
+```
+
+No puede abrir una terminal, reenviar puertos ni ejecutar otro comando: cualquier conexión con ella solo ejecuta el script de despliegue. La llave privada se guarda únicamente como secret del repositorio:
+
+```
+ssh root@31.220.88.80 "cat /root/.ssh/dbshield_deploy_ci" | gh secret set VPS_SSH_KEY --repo UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-10
+ssh root@31.220.88.80 "shred -u /root/.ssh/dbshield_deploy_ci"
+```
+
+Para revocarla basta con borrar su línea de `authorized_keys`. Para actualizar el script: copiar `deploy/vps-deploy.sh` a `/opt/dbshield/deploy.sh` (`chmod 750`).
