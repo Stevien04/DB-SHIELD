@@ -14,7 +14,7 @@ export function Page({ children }: { children: ReactNode }) {
 }
 
 export function PageHeader({ icon, title, subtitle, actions }: { icon: ReactNode; title: string; subtitle: string; actions?: ReactNode }) {
-    return <div style={{ background: 'linear-gradient(90deg, #090979 0%, #00d4ff 100%)', padding: '3rem', color: 'white', boxShadow: '0 4px 10px rgba(0,0,0,0.1)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '20px', flexWrap: 'wrap' }}>
+    return <div className="ds-header" style={{ background: 'linear-gradient(90deg, #090979 0%, #00d4ff 100%)', padding: '3rem', color: 'white', boxShadow: '0 4px 10px rgba(0,0,0,0.1)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '20px', flexWrap: 'wrap' }}>
         <div>
             <h1 style={{ margin: '0 0 10px 0', fontSize: '2.2rem', fontWeight: 400, display: 'flex', alignItems: 'center', gap: '15px' }}>{icon} {title}</h1>
             <p style={{ margin: 0, fontSize: '1.1rem', opacity: 0.9 }}>{subtitle}</p>
@@ -24,7 +24,7 @@ export function PageHeader({ icon, title, subtitle, actions }: { icon: ReactNode
 }
 
 export function Body({ children }: { children: ReactNode }) {
-    return <div style={{ padding: '3rem', flex: 1, display: 'flex', flexDirection: 'column', gap: '2rem' }}>{children}</div>;
+    return <div className="ds-body" style={{ padding: '3rem', flex: 1, display: 'flex', flexDirection: 'column', gap: '2rem' }}>{children}</div>;
 }
 
 export function HeaderButton({ children, onClick, disabled }: { children: ReactNode; onClick: () => void; disabled?: boolean }) {
@@ -47,7 +47,7 @@ export function StatCard({ icon, label, value, color, hint }: { icon: ReactNode;
 }
 
 export function Card({ title, icon, right, children, subtitle }: { title?: string; icon?: ReactNode; right?: ReactNode; subtitle?: string; children: ReactNode }) {
-    return <section style={cardStyle}>
+    return <section className="ds-card" style={cardStyle}>
         {(title || right) && <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', flexWrap: 'wrap', marginBottom: subtitle ? '0.5rem' : '1.5rem' }}>
             {title && <h2 style={{ margin: 0, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '1.35rem' }}>{icon}{title}</h2>}
             {right}

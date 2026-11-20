@@ -114,7 +114,7 @@ export default function Login() {
     };
 
     return (
-        <div style={{
+        <div className="lg-root" style={{
             display: 'flex', flexDirection: 'column', height: '100vh', width: '100vw', justifyContent: 'center', alignItems: 'center',
             backgroundImage: 'radial-gradient(circle at 50% 100%, rgba(0, 212, 255, 0.25) 0%, rgba(9, 9, 121, 0.7) 50%, rgba(2, 0, 36, 1) 100%), url("https://images.unsplash.com/photo-1518770660439-4636190af475?q=80&w=2070&auto=format&fit=crop")',
             backgroundSize: 'cover', backgroundPosition: 'center', fontFamily: 'sans-serif', color: 'white', overflow: 'hidden', position: 'relative'
@@ -128,6 +128,14 @@ export default function Login() {
                     -webkit-box-shadow: 0 0 0 30px white inset !important;
                     transition: background-color 5000s ease-in-out 0s;
                 }
+                /* Celular: se oculta el panel decorativo y el formulario ocupa el ancho disponible */
+                @media (max-width: 768px) {
+                    .lg-root { width: 100% !important; min-height: 100dvh; height: auto !important; overflow-y: auto !important; padding: 24px 16px 48px; justify-content: flex-start !important; }
+                    .lg-title { font-size: 2.2rem !important; margin: 1rem 0 1.25rem !important; }
+                    .lg-panels { width: 100%; }
+                    .lg-shield { display: none !important; }
+                    .lg-form { width: 100% !important; max-width: 420px; padding: 1.75rem 1.25rem !important; }
+                }
                 `}
             </style>
 
@@ -135,14 +143,14 @@ export default function Login() {
                 v 1.0.0
             </div>
 
-            <h1 style={{ fontSize: '3.5rem', letterSpacing: '0.15rem', color: '#ffffff', margin: '0 0 1.5rem 0', textShadow: '0 0 15px rgba(0, 212, 255, 0.8)' }}>
+            <h1 className="lg-title" style={{ fontSize: '3.5rem', letterSpacing: '0.15rem', color: '#ffffff', margin: '0 0 1.5rem 0', textShadow: '0 0 15px rgba(0, 212, 255, 0.8)' }}>
                 DB-SHIELD
             </h1>
 
-            <div style={{ display: 'flex', gap: '1.5rem', alignItems: 'stretch', flexWrap: 'wrap', justifyContent: 'center' }}>
-                
+            <div className="lg-panels" style={{ display: 'flex', gap: '1.5rem', alignItems: 'stretch', flexWrap: 'wrap', justifyContent: 'center' }}>
+
                 {/* Panel Izquierdo: Escudo */}
-                <div style={{
+                <div className="lg-shield" style={{
                     background: 'rgba(255, 255, 255, 0.05)', backdropFilter: 'blur(16px)', border: '1px solid rgba(255, 255, 255, 0.15)',
                     borderRadius: '16px', padding: '4rem', display: 'flex', justifyContent: 'center', alignItems: 'center',
                     boxShadow: '0 8px 32px 0 rgba(0, 0, 0, 0.5)', width: '320px', boxSizing: 'border-box'
@@ -151,7 +159,7 @@ export default function Login() {
                 </div>
 
                 {/* Panel Derecho: Formularios */}
-                <div style={{
+                <div className="lg-form" style={{
                     background: 'rgba(255, 255, 255, 0.05)', backdropFilter: 'blur(16px)', border: '1px solid rgba(255, 255, 255, 0.15)',
                     borderRadius: '16px', padding: '3rem', width: '420px', boxShadow: '0 8px 32px 0 rgba(0, 0, 0, 0.5)',
                     display: 'flex', flexDirection: 'column', justifyContent: 'center', boxSizing: 'border-box'
