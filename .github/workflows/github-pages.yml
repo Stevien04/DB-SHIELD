@@ -61,17 +61,38 @@ jobs:
             cp -r media public-site/media
           fi
 
+      # Si el repositorio no tiene GitHub Pages habilitado (Settings > Pages > Source: GitHub Actions)
+      # el sitio igual se publica como artefacto descargable y el workflow no falla.
       - name: "Configurar GitHub Pages"
+        id: pages
+        continue-on-error: true
         uses: actions/configure-pages@v5
 
+      - name: "Subir Sitio como Artefacto Descargable"
+        uses: actions/upload-artifact@v4
+        with:
+          name: documentacion-tecnica
+          path: public-site
+          retention-days: 30
+
       - name: "Subir Artefacto de GitHub Pages"
+        if: steps.pages.outcome == 'success'
         uses: actions/upload-pages-artifact@v3
         with:
           path: public-site
 
       - name: "Desplegar Sitio en GitHub Pages"
+        if: steps.pages.outcome == 'success'
         id: deployment
         uses: actions/deploy-pages@v4
+
+      - name: "Aviso: GitHub Pages no habilitado"
+        if: steps.pages.outcome != 'success'
+        run: |
+          echo "::warning::GitHub Pages no está habilitado en este repositorio. La documentación se publicó como artefacto 'documentacion-tecnica'. Un administrador puede habilitarlo en Settings > Pages > Source: GitHub Actions."
+          cat << 'EOF' >> $GITHUB_STEP_SUMMARY
+          > ⚠️ GitHub Pages no está habilitado en el repositorio. La documentación se generó y está disponible como artefacto **documentacion-tecnica** en este run.
+          EOF
 
       - name: "Resumen de Documentación Técnica Desplegada"
         run: |
