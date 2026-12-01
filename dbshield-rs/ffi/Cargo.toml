@@ -1,0 +1,13 @@
+[package]
+name = "dbshield-ffi"
+description = "Interfaz C del núcleo DB-Shield para los SDK (Java, Node.js, Python, PHP)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "dbshield_ffi"
+crate-type = ["cdylib"]
+
+[dependencies]
+dbshield-core = { path = "../core" }

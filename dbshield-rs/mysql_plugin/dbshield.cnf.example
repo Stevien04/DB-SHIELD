@@ -1,0 +1,10 @@
+# DB-Shield dentro de MySQL 8.0 / 8.4. Copiar a /etc/mysql/dbshield.cnf (dueño mysql, permisos 600).
+# block = rechaza las consultas peligrosas; detect = solo avisa.
+mode = block
+# Usuarios que no se revisan (migraciones, DBA). La aplicación debe usar otro usuario.
+exempt_users = root
+# Carpeta de eventos (dueño mysql). Si DB-Shield no responde, se guardan aquí.
+events_dir = /var/lib/mysql-files/dbshield_events
+# Enlace con el panel (clave: panel → Protección → Instalar DB-Shield en mi motor).
+control_url = https://db-shield.lat
+agent_key = dba_reemplazar

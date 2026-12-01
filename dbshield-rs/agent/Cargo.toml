@@ -1,0 +1,18 @@
+[package]
+name = "dbshield-agent"
+description = "Agente DB-Shield: se pone delante de PostgreSQL (propio o DBaaS) y bloquea consultas peligrosas antes de que lleguen al motor."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dbshield-core = { path = "../core", default-features = false, features = ["postgres", "mysql"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync", "fs"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+rustls-pemfile = "2"
+webpki-roots = "0.26"
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+humantime = "2"
+dbshield-uplink = { path = "../uplink" }
+regex = { version = "1", default-features = false, features = ["std", "unicode-perl"] }

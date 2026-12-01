@@ -68,7 +68,7 @@ public class ProxyProtectionController {
         result.put("databaseId", databaseId);
         result.put("message", (eligible || external) && online ? "Proxy PostgreSQL activo. Las conexiones del túnel SSH pasan por la inspección."
             : "Esta conexión no tiene un proxy activo de DB-Shield. El monitor por sí solo no bloquea conexiones directas.");
-        result.put("canConfigure", !eligible && db.getType().equals("POSTGRES") && db.isSslEnabled());
+        result.put("canConfigure", !eligible && (db.getType().equals("POSTGRES") || db.getType().equals("MYSQL")) && db.isSslEnabled());
         result.put("proxyPort", external ? db.getProxyPort() : 5432);
         result.put("sshCommand", "ssh -N -L "+(external?db.getProxyPort():5434)+":127.0.0.1:"+(external?db.getProxyPort():5432)+" root@"+publicHost);
         result.put("clientPort", external ? db.getProxyPort() : 5434);

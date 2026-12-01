@@ -6,6 +6,11 @@ import java.util.List;
 public interface ProxyHistoryRepository extends JpaRepository<ProxyHistoryEvent,String>, JpaSpecificationExecutor<ProxyHistoryEvent> {
     long countByDecisionAndTimestampAfter(String decision, Instant after);
     long countByDecision(String decision);
+    long countByConnectionIdAndDecisionAndTimestampAfter(Long connectionId, String decision, Instant after);
+    /** Detecciones (regla con la consulta ejecutada): modo detección, lectura masiva, logs del proveedor. */
+    @Query("select count(e) from ProxyHistoryEvent e where e.connectionId = ?1 and e.decision = 'allowed' and e.rule <> '' and e.timestamp > ?2")
+    long countDetected(Long connectionId, Instant after);
+    ProxyHistoryEvent findFirstByConnectionIdAndRuleNotOrderByTimestampDesc(Long connectionId, String rule);
 
     /** Total de decisiones por regla (solo bloqueos). */
     @Query("select e.rule as ruleName, count(e) as total from ProxyHistoryEvent e where e.decision = 'blocked' group by e.rule")

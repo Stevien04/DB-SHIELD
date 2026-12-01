@@ -46,6 +46,13 @@ management:
 # Los contadores se reservan atomicamente antes de comprobar contrasenas;
 # se restablecen cuando el usuario inicia sesion correctamente.
 dbshield:
+  # Pools hacia las bases de los clientes (monitor, cuarentena, auditoria). Pocas conexiones
+  # por base, ninguna en reposo, y los pools sin uso se cierran solos.
+  client-pools:
+    max-pools: ${DBSHIELD_CLIENT_POOLS_MAX:100}
+    max-connections: ${DBSHIELD_CLIENT_POOL_SIZE:2}
+    idle-minutes: ${DBSHIELD_CLIENT_POOL_IDLE_MINUTES:10}
+
   redis:
     enabled: ${DBSHIELD_REDIS_ENABLED:false}
     max-attempts: ${DBSHIELD_REDIS_MAX_ATTEMPTS:5}

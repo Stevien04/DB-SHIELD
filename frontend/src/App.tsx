@@ -8,7 +8,7 @@ import DamMonitor from './pages/DamMonitor';
 import Databases from './pages/Databases';
 import AdminUsers from './pages/AdminUsers';
 import AdminDBs from './pages/AdminDBs';
-import ProxyApi from './pages/ProxyApi';
+import Protection from './pages/Protection';
 import Perfil from './pages/Perfil';
 import Notifications from './pages/Notifications';
 import Observability from './pages/Observability';
@@ -40,8 +40,9 @@ function App() {
           <Route path="databases" element={<Databases />} />
           <Route path="quarantine" element={<Quarantine />} />
           <Route path="dam" element={<DamMonitor />} />
-          <Route path="proxy" element={<ProxyApi />} />
-          <Route path="integration" element={<ProxyApi initialTab="api" />} />
+          <Route path="protection" element={<Protection />} />
+          <Route path="proxy" element={<Navigate to="/protection" replace />} />
+          <Route path="integration" element={<Protection initialTab="api" />} />
           <Route path="perfil" element={<Perfil />} />
           <Route path="sessions" element={<Navigate to="/perfil" replace />} />
           <Route path="reports" element={<Reports />} />

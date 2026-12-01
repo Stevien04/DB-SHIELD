@@ -16,8 +16,14 @@ public class ProxyHistoryImporter {
     private final ObjectMapper json;
     private final SecurityAlertPort alerts;
     private final DatabaseConnectionRepository connections;
+    private final AlertStreamService stream;
     @Value("${DBSHIELD_PROXY_EVENTS_DIR:}") private String directory;
-    @Scheduled(fixedDelay=2000) public synchronized void importPending() {
+    /**
+     * El disparador normal es {@link ProxyEventWatcher}: importa en cuanto el agente escribe
+     * un evento (sin consultar cada rato). Esta pasada cada 60 s es solo una red de seguridad
+     * por si se pierde una notificación del sistema de archivos.
+     */
+    @Scheduled(fixedDelay=60000) public synchronized void importPending() {
         if(directory.isBlank()) return;
         Path queue=Path.of(directory,"pending-history");
         if(!Files.isDirectory(queue)) return;
@@ -27,15 +33,20 @@ public class ProxyHistoryImporter {
                 ProxyHistoryEvent saved=writer.persist(json.readTree(Files.readString(file)));
                 Files.delete(file);
                 // Solo se alerta tras confirmar la transacción y una sola vez por evento.
-                if(saved!=null && "blocked".equals(saved.getDecision())) alertBlocked(saved);
+                // Alerta: bloqueos, detecciones en modo detect y lecturas masivas (regla no vacía).
+                if(saved!=null && saved.getRule()!=null && !saved.getRule().isBlank()) alertBlocked(saved);
             }
         } catch(Exception error) { log.error("No se pudo importar historial; se conserva la cola para reintentar",error); }
     }
-    private void alertBlocked(ProxyHistoryEvent event) {
+    /** Alerta en vivo y notificación (también para eventos de agentes del cliente). */
+    public void alertBlocked(ProxyHistoryEvent event) {
         try {
             String name=event.getConnectionId()==null?null:connections.findById(event.getConnectionId())
                 .map(DatabaseConnectionEntity::getName).orElse(null);
-            alerts.notify(SecurityAlertFactory.proxyBlocked(event,name));
+            stream.publishBlocked(event,name);
+            alerts.notify("provider-log".equals(event.getSource()) ? SecurityAlertFactory.providerLog(event,name)
+                : "blocked".equals(event.getDecision()) ? SecurityAlertFactory.proxyBlocked(event,name)
+                : SecurityAlertFactory.proxyDetected(event,name));
         } catch(RuntimeException error) { log.warn("No se pudo generar la alerta del bloqueo {}",event.getId(),error); }
     }
 }

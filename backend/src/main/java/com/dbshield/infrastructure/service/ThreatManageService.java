@@ -41,6 +41,8 @@ public class ThreatManageService implements ThreatManageUseCase {
             .orElseThrow(() -> new IllegalArgumentException("BD no encontrada"));
             
         auditPort.logAdminAction(username, "RESTORE_THREAT_PRE", "Solicitud de restauración del registro " + pkValue + " en DB " + db.getName());
+        Long retained = extensionId(pkValue);
+        if (retained != null) { clientDatabasePort.restoreExtensionQuarantine(db, retained); return; }
         clientDatabasePort.restoreRecord(db, db.getQuarantineTable(), db.getQuarantinePkColumn(), db.getQuarantineFlagColumn(), pkValue);
     }
 
@@ -52,9 +54,17 @@ public class ThreatManageService implements ThreatManageUseCase {
             
         // RA-09: Eliminación irreversible, registrando antes en la bitácora forense
         auditPort.logAdminAction(username, "PURGE_THREAT_PRE", "Depuración irreversible de registro " + pkValue + " en DB " + db.getName());
+        Long retained = extensionId(pkValue);
+        if (retained != null) { clientDatabasePort.purgeExtensionQuarantine(db, retained); return; }
         clientDatabasePort.deleteRecord(db, db.getQuarantineTable(), db.getQuarantinePkColumn(), pkValue);
     }
     
+    /** "q:<id>" identifica una fila retenida por la extensión dbshield. */
+    private static Long extensionId(String pkValue) {
+        if (pkValue == null || !pkValue.matches("q:[0-9]{1,18}")) return null;
+        return Long.parseLong(pkValue.substring(2));
+    }
+
     private boolean isAdmin(String username) {
         return userRepository.findByUsername(username)
             .map(u -> u.getRole().equals("ADMIN_DBA") || u.getRole().equals("ROLE_ADMIN_DBA"))

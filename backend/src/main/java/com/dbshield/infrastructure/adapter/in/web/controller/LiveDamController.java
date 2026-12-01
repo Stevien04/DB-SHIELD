@@ -42,7 +42,7 @@ public class LiveDamController {
             response.put("blocked", true); response.put("message", "El monitor permite una sola consulta SELECT de solo lectura.");
             return ResponseEntity.status(406).body(response);
         }
-        try (Connection connection = connector.open(db)) {
+        try (Connection connection = connector.openIsolated(db)) {
             connection.setReadOnly(true);
             connection.setAutoCommit(false);
             try (Statement statement = connection.createStatement()) {

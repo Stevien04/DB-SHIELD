@@ -34,7 +34,7 @@ class IntegrationApiTest {
         enabled(true);
         var connection=mock(Connection.class);var statement=mock(PreparedStatement.class);
         when(connection.createStatement()).thenReturn(mock(Statement.class));
-        when(connector.open(any())).thenReturn(connection);when(connection.prepareStatement(anyString())).thenReturn(statement);
+        when(connector.openIsolated(any())).thenReturn(connection);when(connection.prepareStatement(anyString())).thenReturn(statement);
         when(statement.execute()).thenReturn(false);when(statement.getUpdateCount()).thenReturn(1);
         String input="' OR 1=1; DROP TABLE clientes";
         var result=controller.execute("test",new IntegrationApiController.QueryRequest(4L,"UPDATE clientes SET nombre=? WHERE id=?",List.of(input,10)));
@@ -45,7 +45,7 @@ class IntegrationApiTest {
     @Test void reportsProxyBlockAndNeverCommits() throws Exception {
         enabled(true);var connection=mock(Connection.class);var statement=mock(PreparedStatement.class);
         when(connection.createStatement()).thenReturn(mock(Statement.class));
-        when(connector.open(any())).thenReturn(connection);when(connection.prepareStatement(anyString())).thenReturn(statement);
+        when(connector.openIsolated(any())).thenReturn(connection);when(connection.prepareStatement(anyString())).thenReturn(statement);
         when(statement.execute()).thenThrow(new SQLException("DB-Shield bloqueó la consulta","42501"));
         var result=controller.execute("test",new IntegrationApiController.QueryRequest(4L,"SELECT 1 WHERE 1=0 OR 'x'='x'",List.of()));
         assertEquals(406,result.getStatusCode().value());verify(connection).rollback();verify(connection,never()).commit();

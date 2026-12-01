@@ -25,7 +25,7 @@ public class ProxyRouteService {
 
     @Transactional public synchronized int enable(DatabaseConnectionEntity db) {
         if (directory.isBlank()) throw new ResponseStatusException(HttpStatus.CONFLICT, "El servicio de proxy no está configurado.");
-        if (!db.getType().equals("POSTGRES") || !db.isSslEnabled()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Activa SSL y verifica la conexión PostgreSQL antes de habilitar su proxy.");
+        if (!supported(db) || !db.isSslEnabled()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Activa SSL y verifica la conexión PostgreSQL o MySQL/MariaDB antes de habilitar su proxy.");
         if (db.getProxyPort() == null) {
             Set<Integer> used = new HashSet<>();
             repository.findAll().forEach(row -> { if (row.getProxyPort() != null) used.add(row.getProxyPort()); });
@@ -41,14 +41,10 @@ public class ProxyRouteService {
         if (directory.isBlank()) return;
         List<Map<String, Object>> routes = new ArrayList<>();
         for (var db : repository.findAll()) {
-            if (db.getProxyPort() == null || !db.isActive() || !db.isSslEnabled() || !db.getType().equals("POSTGRES")) continue;
-            Map<String,Object> route = new LinkedHashMap<>();
-            route.put("id", db.getId()); route.put("listenPort", db.getProxyPort());
-            route.put("targetHost", db.getHost()); route.put("targetPort", db.getPort());
-            route.put("database", db.getName()); route.put("user", db.getUsername());
-            route.put("sslCaPem", db.getSslCaPem() == null ? "" : db.getSslCaPem());
-            route.put("revision", revision(db));
-            routes.add(route);
+            // Las bases asignadas a un agente del cliente las publica ese agente, no el del VPS.
+            if (db.getAgentId() != null) continue;
+            if (db.getProxyPort() == null || !db.isActive() || !db.isSslEnabled() || !supported(db)) continue;
+            routes.add(route(db, db.getProxyPort()));
         }
         try {
             Path file = Path.of(directory, "routes.json"), temp = Path.of(directory, "routes.tmp");
@@ -58,6 +54,24 @@ public class ProxyRouteService {
             Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } catch (Exception error) { /* El proxy conserva la última configuración válida; no se declara activo sin confirmación. */ }
     }
+    /** Entrada de routes.json (la misma para el agente del VPS y los agentes del cliente). */
+    public static Map<String, Object> route(DatabaseConnectionEntity db, int listenPort) {
+        Map<String,Object> route = new LinkedHashMap<>();
+        route.put("id", db.getId()); route.put("listenPort", listenPort);
+        route.put("targetHost", db.getHost()); route.put("targetPort", db.getPort());
+        route.put("database", db.getName()); route.put("user", db.getUsername());
+        route.put("sslCaPem", db.getSslCaPem() == null ? "" : db.getSslCaPem());
+        route.put("revision", revision(db));
+        // El agente Rust habla PostgreSQL y MySQL/MariaDB (mismo protocolo para ambos).
+        route.put("engine", db.getType().equals("MYSQL") ? "mysql" : "postgresql");
+        return route;
+    }
+
+    /** Motores que el agente puede proteger por ruta. */
+    public static boolean supported(DatabaseConnectionEntity db) {
+        return db.getType().equals("POSTGRES") || db.getType().equals("MYSQL");
+    }
+
     public static String revision(DatabaseConnectionEntity db) {
         String value = db.getHost()+"|"+db.getPort()+"|"+db.getName()+"|"+db.getUsername()+"|"+(db.getSslCaPem()==null?"":db.getSslCaPem());
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8))); }

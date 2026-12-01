@@ -36,4 +36,23 @@ class ProxyRouteServiceTest {
         service.publish();
         assertEquals(0, new ObjectMapper().readTree(directory.resolve("routes.json").toFile()).size());
     }
+
+    @Test void mysqlConnectionsGetRoutesWithEngine() throws Exception {
+        var repository = mock(DatabaseConnectionRepository.class);
+        var pg = new DatabaseConnectionEntity();
+        pg.setId(1L); pg.setProxyPort(15432); pg.setType("POSTGRES"); pg.setSslEnabled(true); pg.setActive(true);
+        pg.setHost("pg.example"); pg.setPort(5432); pg.setName("ventas"); pg.setUsername("app");
+        var mysql = new DatabaseConnectionEntity();
+        mysql.setId(2L); mysql.setType("MYSQL"); mysql.setSslEnabled(true); mysql.setActive(true);
+        mysql.setHost("mysql.example"); mysql.setPort(3306); mysql.setName("tienda"); mysql.setUsername("cliente");
+        when(repository.findAll()).thenReturn(List.of(pg, mysql));
+        var service = new ProxyRouteService(repository, new ObjectMapper());
+        ReflectionTestUtils.setField(service, "directory", directory.toString());
+        assertEquals(15433, service.enable(mysql));
+        service.publish();
+        var json = new ObjectMapper().readTree(directory.resolve("routes.json").toFile());
+        assertEquals("postgresql", json.get(0).path("engine").asText());
+        assertEquals("mysql", json.get(1).path("engine").asText());
+        assertEquals(3306, json.get(1).path("targetPort").asInt());
+    }
 }

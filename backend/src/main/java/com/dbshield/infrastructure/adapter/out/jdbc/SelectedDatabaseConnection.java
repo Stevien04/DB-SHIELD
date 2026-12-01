@@ -10,17 +10,30 @@ import java.util.Properties;
 
 @Component
 public class SelectedDatabaseConnection {
-    @Value("${DBSHIELD_PUBLIC_HOST:}") private String publicHost;
-    @Value("${DBSHIELD_INTERNAL_HOST:}") private String internalHost;
+    private final ClientConnectionPools pools;
+
+    /** {@code pools} puede ser {@code null} (pruebas): entonces todas las conexiones son nuevas. */
+    public SelectedDatabaseConnection(ClientConnectionPools pools) {
+        this.pools = pools;
+    }
+
+    @Value("${DBSHIELD_PUBLIC_HOST:}") private String publicHost = "";
+    @Value("${DBSHIELD_INTERNAL_HOST:}") private String internalHost = "";
     @Value("${DBSHIELD_PROXY_HOST:}") private String proxyHost = "";
 
+    /** Conexión reutilizable (pool) para el SQL del propio backend. */
     public Connection open(ClientDatabase db) throws SQLException {
-        return open(db, true);
+        return open(db, true, true);
     }
+    /** Conexión nueva y aislada, para SQL escrito por una persona: no comparte sesión con nada. */
+    public Connection openIsolated(ClientDatabase db) throws SQLException {
+        return open(db, true, false);
+    }
+    /** Conexión nueva directa al proveedor (sin agente), para verificar credenciales y TLS. */
     public Connection openDirect(ClientDatabase db) throws SQLException {
-        return open(db, false);
+        return open(db, false, false);
     }
-    private Connection open(ClientDatabase db, boolean useProxy) throws SQLException {
+    private Connection open(ClientDatabase db, boolean useProxy, boolean pooled) throws SQLException {
         String host = db.getHost();
         int port = db.getPort();
         boolean externalProxy = useProxy && db.getProxyPort() != null && !proxyHost.isBlank();
@@ -43,6 +56,7 @@ public class SelectedDatabaseConnection {
             properties.setProperty("sslfactory", "com.dbshield.infrastructure.security.ImportedCaSslFactory");
             if (db.getSslCaPem() != null) properties.setProperty("dbshield.ssl.ca", db.getSslCaPem());
         }
+        if (pooled && pools != null && db.getId() != null) return pools.borrow("db" + db.getId() + (externalProxy ? "-proxy" : ""), url, properties);
         return DriverManager.getConnection(url, properties);
     }
 }

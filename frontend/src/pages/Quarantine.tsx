@@ -1,20 +1,38 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, Bug, Database, Eye, RefreshCw, RotateCcw, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
+import { AlertTriangle, Bug, Database, Eye, History, RefreshCw, RotateCcw, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
 import { ActionButton, Alert, Badge, Card, Modal, StatCard, StatGrid, Table, colors, formatDate, td, th } from '../components/ui';
 
-type Threat = { id: number; clientDatabaseId: number; tableName: string; recordPk: string; threatType: string; detectedAt: string };
+type Threat = { id: number; clientDatabaseId: number; tableName: string; columnName?: string; recordPk: string; threatType: string; detectedAt: string;
+    source?: 'FLAG' | 'EXTENSION'; originalPk?: string; appUser?: string; databaseUser?: string };
+// Cambio registrado por el trigger de auditoría de la extensión dbshield.
+type AuditRow = { id: number; momento: string; tabla: string; operacion: string; clave: string; antes: string | null; despues: string | null;
+    usuario_bd: string; usuario_app: string | null; ip_cliente: string | null; ip_conexion: string | null };
 type Connection = { id: number; name: string; host: string; active: boolean };
-type Event = { id: string; timestamp: string; databaseUser: string; origin: string; decision: string; rule: string };
+type Event = { id: string; timestamp: string; databaseUser: string; origin: string; decision: string; rule: string;
+    appUser?: string; clientIp?: string; engine?: string; operation?: string; tableNames?: string; rowCount?: number };
 type Confirm = { threat: Threat; purge: boolean };
 
 const ruleText: Record<string, string> = {
     TAUTOLOGIA_OR: 'Inyección SQL (OR 1=1)', UNION_NO_PERMITIDO: 'Inyección SQL (UNION)', SQL_INVALIDO: 'SQL inválido',
     OPERACION_NO_PERMITIDA: 'Operación no permitida (DROP/ALTER)', CREACION_NO_PERMITIDA: 'Creación de tablas', ESCRITURA_SIN_FILTRO: 'UPDATE/DELETE sin WHERE',
     FUNCION_PELIGROSA: 'Función peligrosa', CONSULTA_DEMASIADO_GRANDE: 'Consulta demasiado grande', CAMBIO_SEGURIDAD_NO_PERMITIDO: 'Cambio de seguridad',
-    ESCRITURA_CATALOGO_NO_PERMITIDA: 'Escritura en catálogo del sistema'
+    ESCRITURA_CATALOGO_NO_PERMITIDA: 'Escritura en catálogo del sistema', LECTURA_MASIVA: 'Lectura masiva (posible extracción)'
 };
+
+/** Motivo de la extensión: "INYECCION_SQL:TAUTOLOGIA_OR" o "XSS". */
+const reasonText = (motivo: string) => motivo === 'XSS' ? 'Script malicioso (XSS)'
+    : motivo.startsWith('INYECCION_SQL:') ? 'Inyección SQL guardada · ' + (ruleText[motivo.slice(14)] || motivo.slice(14)) : motivo;
+
+/** Columnas que cambiaron entre antes y después. */
+function changes(row: AuditRow): string {
+    const before = row.antes ? JSON.parse(row.antes) : {}; const after = row.despues ? JSON.parse(row.despues) : {};
+    if (row.operacion === 'INSERT') return Object.entries(after).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(', ');
+    if (row.operacion === 'DELETE') return Object.entries(before).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(', ');
+    return Object.keys(after).filter(k => JSON.stringify(before[k]) !== JSON.stringify(after[k]))
+        .map(k => `${k}: ${JSON.stringify(before[k])} → ${JSON.stringify(after[k])}`).join(', ');
+}
 
 export default function Quarantine() {
     const { role } = useAuth();
@@ -30,6 +48,8 @@ export default function Quarantine() {
     const [notice, setNotice] = useState('');
     const [confirm, setConfirm] = useState<Confirm | null>(null);
     const [inspect, setInspect] = useState<Event | null>(null);
+    const [audit, setAudit] = useState<AuditRow[]>([]);
+    const [auditError, setAuditError] = useState('');
 
     const reload = useCallback(async () => {
         setBusy(true); setError('');
@@ -56,6 +76,11 @@ export default function Quarantine() {
             } catch { if (!cancelled) setBlocksError('No se pudieron consultar los bloqueos de esta base.'); }
         };
         void poll();
+        // Auditoría de cambios dentro de la base (extensión dbshield).
+        setAudit([]); setAuditError('');
+        api.get<{ content: AuditRow[] }>('/databases/' + databaseId + '/audit-trail', { params: { limit: 50 }, signal: controller.signal })
+            .then(({ data }) => { if (!cancelled) setAudit(data.content); })
+            .catch(e => { if (!cancelled && e.name !== 'CanceledError') setAuditError('No se pudo leer la auditoría de esta base.'); });
         const timer = setInterval(() => void poll(), 5000);
         return () => { cancelled = true; controller.abort(); clearInterval(timer); };
     }, [databaseId]);
@@ -106,25 +131,40 @@ export default function Quarantine() {
                     {blocks.map(b => <tr key={b.id}>
                         <td style={{ ...td, color: colors.slate, whiteSpace: 'nowrap' }}>{formatDate(b.timestamp)}</td>
                         <td style={{ ...td, color: '#e11d48', fontWeight: 'bold' }}>{ruleText[b.rule] || b.rule || 'Regla de seguridad'}</td>
-                        <td style={td}>{b.databaseUser || '—'}<br/><span style={{ color: '#94a3b8', fontSize: '0.85rem' }}>{b.origin || '—'}</span></td>
-                        <td style={td}><Badge color={colors.red}>Proxy · bloqueo real</Badge></td>
+                        <td style={td}>{b.appUser ? <><b>{b.appUser}</b> · </> : null}{b.databaseUser || '—'}<br/><span style={{ color: '#94a3b8', fontSize: '0.85rem' }}>{b.clientIp || b.origin || '—'}</span></td>
+                        <td style={td}><Badge color={colors.red}>Bloqueo real</Badge></td>
                         <td style={td}><ActionButton tone="blue" onClick={() => setInspect(b)}><Eye size={16}/> Inspeccionar</ActionButton></td>
                     </tr>)}
                 </Table>
             </Card>
 
-            <Card title="Registros en cuarentena" icon={<Bug size={22} color={colors.violet}/>} subtitle="Filas marcadas como sospechosas en las tablas de cuarentena configuradas. Solo un administrador DBA puede restaurarlas o eliminarlas.">
+            <Card title="Registros en cuarentena" icon={<Bug size={22} color={colors.violet}/>} subtitle="Filas sospechosas: las marcadas en tu tabla de cuarentena y las que la extensión dbshield retuvo antes de escribirlas (inyección SQL o XSS guardados). Solo un administrador DBA puede restaurarlas o eliminarlas.">
                 <Table columns={5} empty={!threats.length && (busy ? 'Consultando…' : 'No hay registros en cuarentena.')}
                     head={<><th style={th}>Base de datos</th><th style={th}>Tabla afectada</th><th style={th}>Registro</th><th style={th}>Detección</th><th style={th}>Acciones (DBA)</th></>}>
                     {threats.map(t => <tr key={t.clientDatabaseId + ':' + t.tableName + ':' + t.recordPk}>
                         <td style={{ ...td, fontWeight: 'bold' }}>{nameOf(t.clientDatabaseId)}</td>
-                        <td style={td}>{t.tableName}</td>
-                        <td style={td}><code>{t.recordPk}</code></td>
-                        <td style={{ ...td, color: '#e11d48', fontWeight: 'bold' }}>{t.threatType}</td>
+                        <td style={td}>{t.tableName}{t.columnName ? <><br/><span style={{ color: '#94a3b8', fontSize: '0.85rem' }}>columna {t.columnName}</span></> : null}</td>
+                        <td style={td}><code>{t.originalPk ?? t.recordPk}</code>{t.source === 'EXTENSION' && <><br/><Badge color={colors.violet}>Retenida: no se escribió</Badge></>}</td>
+                        <td style={{ ...td, color: '#e11d48', fontWeight: 'bold' }}>{t.source === 'EXTENSION' ? reasonText(t.threatType) : t.threatType}
+                            {(t.appUser || t.databaseUser) && <div style={{ color: '#64748b', fontWeight: 'normal', fontSize: '0.85rem' }}>{t.appUser ?? t.databaseUser}{t.detectedAt ? ' · ' + formatDate(t.detectedAt) : ''}</div>}</td>
                         <td style={td}>{admin ? <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                             <ActionButton tone="green" disabled={busy} onClick={() => setConfirm({ threat: t, purge: false })}><RotateCcw size={15}/> Restaurar</ActionButton>
                             <ActionButton tone="red" disabled={busy} onClick={() => setConfirm({ threat: t, purge: true })}><Trash2 size={15}/> Eliminar</ActionButton>
                         </div> : <span style={{ color: '#94a3b8' }}>Solo administradores</span>}</td>
+                    </tr>)}
+                </Table>
+            </Card>
+
+            <Card title="Auditoría de cambios" icon={<History size={22} color={colors.blue}/>} subtitle={'Quién cambió qué en ' + (databaseId ? nameOf(Number(databaseId)) : 'la base seleccionada') + ', con los valores de antes y después (trigger de la extensión dbshield, solo inserción).'}>
+                {auditError && <div style={{ marginBottom: '12px' }}><Alert>{auditError}</Alert></div>}
+                <Table columns={5} empty={!audit.length && !auditError && 'Sin cambios auditados. Para activarlo, el DBA ejecuta en la base: SELECT dbshield.audit_table(\'tabla\'); y autoriza al usuario de la conexión con SELECT dbshield.grant_access(\'usuario\');'}
+                    head={<><th style={th}>Hora</th><th style={th}>Tabla · clave</th><th style={th}>Operación</th><th style={th}>Cambios</th><th style={th}>Quién</th></>}>
+                    {audit.map(a => <tr key={a.id}>
+                        <td style={{ ...td, color: colors.slate, whiteSpace: 'nowrap' }}>{formatDate(a.momento)}</td>
+                        <td style={td}>{a.tabla}<br/><code>{a.clave ?? '—'}</code></td>
+                        <td style={td}><Badge color={a.operacion === 'DELETE' ? colors.red : a.operacion === 'UPDATE' ? colors.violet : colors.green}>{a.operacion}</Badge></td>
+                        <td style={{ ...td, fontFamily: 'monospace', fontSize: '0.85rem', wordBreak: 'break-word', maxWidth: 420 }}>{changes(a) || '—'}</td>
+                        <td style={td}>{a.usuario_app ? <><b>{a.usuario_app}</b> · </> : null}{a.usuario_bd}<br/><span style={{ color: '#94a3b8', fontSize: '0.85rem' }}>{a.ip_cliente || a.ip_conexion || 'local'}</span></td>
                     </tr>)}
                 </Table>
             </Card>
@@ -133,7 +173,7 @@ export default function Quarantine() {
         {inspect && <Modal title="Bloqueo interceptado" icon={<ShieldAlert size={26} color={colors.red}/>} width={620} onClose={() => setInspect(null)}>
             <p style={{ marginTop: 0, color: '#475569', lineHeight: 1.5 }}>Detalle real del bloqueo. Por seguridad, DB-Shield no guarda el texto completo de la consulta ni sus parámetros.</p>
             <div style={{ background: '#020617', padding: '1.5rem', borderRadius: '8px', color: '#4ade80', fontFamily: 'monospace', fontSize: '0.95rem', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
-                {`fecha:      ${formatDate(inspect.timestamp)}\nregla:      ${inspect.rule || '-'}\nmotivo:     ${ruleText[inspect.rule] || 'Regla de seguridad'}\nusuario_bd: ${inspect.databaseUser || '-'}\norigen:     ${inspect.origin || '-'}\nresultado:  CONSULTA BLOQUEADA (no llegó a la base)`}
+                {`fecha:      ${formatDate(inspect.timestamp)}\nregla:      ${inspect.rule || '-'}\nmotivo:     ${ruleText[inspect.rule] || 'Regla de seguridad'}\nusuario_bd: ${inspect.databaseUser || '-'}\nusuario_app:${inspect.appUser ? ' ' + inspect.appUser : ' -'}\norigen:     ${inspect.origin || '-'}\nip_cliente: ${inspect.clientIp || '-'}\nmotor:      ${inspect.engine || 'postgresql'}\nresultado:  CONSULTA BLOQUEADA (no llegó a la base)`}
             </div>
         </Modal>}
 
@@ -141,7 +181,10 @@ export default function Quarantine() {
             <div style={{ textAlign: 'center' }}>
                 {confirm.purge ? <AlertTriangle size={56} color={colors.red}/> : <ShieldCheck size={56} color={colors.blue}/>}
                 <p style={{ color: '#475569', margin: '1rem 0 2rem', lineHeight: 1.6, fontSize: '1.05rem' }}>
-                    {confirm.purge ? `Se eliminará definitivamente el registro ${confirm.threat.recordPk} de la base de origen. Esta acción no se puede deshacer.`
+                    {confirm.threat.source === 'EXTENSION'
+                        ? (confirm.purge ? `La fila retenida ${confirm.threat.originalPk ?? ''} se descartará y se borrará su contenido malicioso. Nunca llegó a la tabla. Esta acción no se puede deshacer.`
+                            : `La fila retenida ${confirm.threat.originalPk ?? ''} se escribirá en ${confirm.threat.tableName} tal como llegó. Hazlo solo si confirmaste que no es un ataque.`)
+                        : confirm.purge ? `Se eliminará definitivamente el registro ${confirm.threat.recordPk} de la base de origen. Esta acción no se puede deshacer.`
                         : `Se restaurará el registro ${confirm.threat.recordPk} en la base de origen y saldrá de cuarentena.`}</p>
                 <div style={{ display: 'flex', gap: '15px' }}>
                     <button disabled={busy} onClick={() => void act()} style={{ flex: 1, background: confirm.purge ? colors.red : colors.green, color: 'white', border: 'none', padding: '12px', borderRadius: '50px', cursor: 'pointer', fontWeight: 'bold', fontSize: '1rem' }}>Aceptar</button>

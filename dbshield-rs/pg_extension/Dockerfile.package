@@ -1,0 +1,24 @@
+# Paquete de la extensión para instalar en el PostgreSQL del usuario (Debian/Ubuntu, PGDG).
+#   docker build --build-arg PG=16 -f pg_extension/Dockerfile.package -t dbshield-pgpkg:16 .
+# Resultado en /out: usr/lib/postgresql/<PG>/lib/dbshield.so y usr/share/postgresql/<PG>/extension/*.
+ARG PG=16
+FROM postgres:${PG}-bookworm
+ARG PG
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential pkg-config libclang-dev clang postgresql-server-dev-${PG} ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=rust:1.99-bookworm /usr/local/cargo /usr/local/cargo
+COPY --from=rust:1.99-bookworm /usr/local/rustup /usr/local/rustup
+ENV CARGO_HOME=/usr/local/cargo RUSTUP_HOME=/usr/local/rustup PATH=/usr/local/cargo/bin:$PATH
+RUN cargo install cargo-pgrx --version 0.20.1 --locked \
+    && cargo pgrx init --pg${PG} /usr/lib/postgresql/${PG}/bin/pg_config
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY core core
+COPY agent agent
+COPY ffi ffi
+COPY uplink uplink
+COPY mysql_plugin mysql_plugin
+COPY pg_extension pg_extension
+WORKDIR /src/pg_extension
+RUN cargo pgrx package --no-default-features --features pg${PG} --pg-config /usr/lib/postgresql/${PG}/bin/pg_config --out-dir /out

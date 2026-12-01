@@ -13,4 +13,10 @@ public class Threat {
     private String fileHash; // SHA-256
     private boolean isQuarantined;
     private LocalDateTime detectedAt;
+    /** FLAG (columna de cuarentena configurada) o EXTENSION (fila retenida por dbshield). */
+    private String source;
+    /** Clave original de la fila retenida por la extensión (recordPk es "q:<id>"). */
+    private String originalPk;
+    private String appUser;
+    private String databaseUser;
 }

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Outlet, Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { ShieldCheck, LogOut, Database, AlertOctagon, Activity, FileText, PieChart, Network, UserCircle, Gauge, BarChart3, Bell, Menu, X } from 'lucide-react';
+import LiveAlerts from './LiveAlerts';
+import { ShieldCheck, LogOut, Database, AlertOctagon, Activity, FileText, PieChart, UserCircle, Gauge, BarChart3, Bell, Menu, X } from 'lucide-react';
 
 export default function Layout() {
     const { role, logout } = useAuth();
@@ -26,7 +27,7 @@ export default function Layout() {
             { path: '/admin/users', label: 'Usuarios', icon: <FileText size={22} /> },
             { path: '/admin/dbs', label: 'Base de Datos', icon: <Database size={22} /> },
             { path: '/dashboard', label: 'Dashboard', icon: <PieChart size={22} /> },
-            { path: '/proxy', label: 'Proxy / API', icon: <Network size={22} /> },
+            { path: '/protection', label: 'Protección', icon: <ShieldCheck size={22} /> },
             { path: '/notificaciones', label: 'Notificaciones', icon: <Bell size={22} /> },
             { path: '/reports', label: 'Reportes', icon: <BarChart3 size={22} /> },
             { path: '/admin/observability', label: 'Observabilidad', icon: <Gauge size={22} /> }
@@ -36,7 +37,7 @@ export default function Layout() {
             { path: '/databases', label: 'Bases de Datos', icon: <Database size={22} /> },
             { path: '/quarantine', label: 'Cuarentena', icon: <AlertOctagon size={22} /> },
             { path: '/dam', label: 'DAM Monitor', icon: <Activity size={22} /> },
-            { path: '/proxy', label: 'Proxy / API', icon: <Network size={22} /> },
+            { path: '/protection', label: 'Protección', icon: <ShieldCheck size={22} /> },
             { path: '/notificaciones', label: 'Notificaciones', icon: <Bell size={22} /> },
             { path: '/reports', label: 'Reportes', icon: <BarChart3 size={22} /> },
         ];
@@ -158,6 +159,7 @@ export default function Layout() {
             <main className="ds-main" style={{ flex: 1, backgroundColor: 'white', overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
                 <Outlet />
             </main>
+            <LiveAlerts />
         </div>
     );
 }

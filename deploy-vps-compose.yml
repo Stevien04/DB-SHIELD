@@ -62,7 +62,8 @@ services:
       PROMETHEUS_INTERNAL_URL: http://prometheus:9090
       DBSHIELD_PROXY_HOST: sql-proxy
       DBSHIELD_PROXY_EVENTS_DIR: /proxy-events
-      DBSHIELD_PUBLIC_HOST: 31.220.88.80
+      DBSHIELD_AGENT_LOGS_URL: http://sql-proxy:9103
+      DBSHIELD_PUBLIC_HOST: ${DBSHIELD_PUBLIC_HOST:-db-shield.lat}
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=65
     networks: [dbshield-net]
     depends_on:
@@ -84,7 +85,9 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-    image: postgres:16-alpine
+    # DB-Shield 2.0 (caso A): PostgreSQL 16 con la extensión dbshield.
+    # Construir con: docker build -f dbshield-rs/pg_extension/Dockerfile -t dbshield-postgres:16 dbshield-rs
+    image: dbshield-postgres:16
     restart: unless-stopped
     mem_limit: 256m
     environment:
@@ -93,7 +96,11 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD:?Configura DB_PASSWORD en .env}
     volumes:
       - internal-db-data:/var/lib/postgresql/data
+      - proxy-events:/events
     networks: [dbshield-net]
+    depends_on:
+      proxy-events-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d dbshield"]
       interval: 5s
@@ -135,7 +142,8 @@ services:
         max-file: "3"
     image: busybox:1.36.1
     user: "0:0"
-    command: ["sh", "-c", "mkdir -p /events && chown -R 65532:65532 /events && chmod 770 /events"]
+    # Grupo 999 = usuario postgres de la imagen Debian: la extensión dbshield también escribe eventos.
+    command: ["sh", "-c", "mkdir -p /events/pending-history && chown -R 65532:999 /events && chmod 2770 /events /events/pending-history"]
     volumes:
       - proxy-events:/events
     networks: [dbshield-net]
@@ -147,17 +155,27 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-    image: dbshield-sql-proxy:20261003
-    # Esta imagen DEBE reconstruirse con sql-proxy/metrics.py antes de desplegar.
+    # DB-Shield 2.0: agente Rust. Construir con: docker build -t dbshield-agent:2.0.0 ./dbshield-rs
+    image: dbshield-agent:2.0.0
+    # Grupo 999 = postgres: comparte la carpeta de eventos con la extensión dbshield.
+    user: "65532:999"
     restart: unless-stopped
     mem_limit: 128m
     ports:
       - "127.0.0.1:5432:5432"
       - "127.0.0.1:15432-15463:15432-15463"
+      # MySQL/MariaDB propio detrás del agente (solo si se define DBSHIELD_MYSQL_UPSTREAM).
+      - "127.0.0.1:${MYSQL_PROXY_HOST_PORT:-3307}:3306"
     environment:
       UPSTREAM_HOST: internal-db
       UPSTREAM_PORT: 5432
       EVENTS_DIR: /events
+      # Ej.: DBSHIELD_MYSQL_UPSTREAM=demo-mysql (perfil demo). Vacío = sin puerto MySQL.
+      MYSQL_UPSTREAM_HOST: ${DBSHIELD_MYSQL_UPSTREAM:-}
+      MYSQL_UPSTREAM_PORT: ${DBSHIELD_MYSQL_UPSTREAM_PORT:-3306}
+      # Logs del proveedor (paso 9): entrada interna 9103, solo en la red Docker.
+      # IPs públicas desde las que DB-Shield se conecta a las bases; otra IP en los logs = conexión directa.
+      AGENT_EGRESS_IPS: ${DBSHIELD_EGRESS_IPS:-}
     volumes:
       - proxy-events:/events
     networks: [dbshield-net]
@@ -167,7 +185,7 @@ services:
       proxy-events-init:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "python", "-c", "import json,time; assert time.time()-json.load(open('/events/status.json'))['timestamp']<30"]
+      test: ["CMD", "dbshield-agent", "--health"]
       interval: 10s
       timeout: 5s
       retries: 3

@@ -35,6 +35,12 @@ public class SecurityConfig {
                 .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/auth/google/config").permitAll()
                 .requestMatchers("/api/v1/auth/**").authenticated()
                 .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/integration/query").permitAll()
+                // Lotes de logs del proveedor: se autentican con una clave de logs (X-API-Key).
+                .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/provider-logs/ingest/*").permitAll()
+                // Enlace de los agentes en la nube del cliente: se autentican con X-Agent-Key.
+                .requestMatchers("/api/v1/agents/uplink/**").permitAll()
+                // El stream SSE se autentica con un ticket de un solo uso (ver AlertStreamController).
+                .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/alerts/stream").permitAll()
                 .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/reports/**").permitAll() // Autenticado por clave de reportes (X-API-Key)
                 .requestMatchers("/api/v1/users/**", "/api/v1/audit-log/**").hasRole("ADMIN_DBA")
                 .anyRequest().authenticated()

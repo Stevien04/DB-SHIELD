@@ -1,0 +1,39 @@
+[package]
+name = "dbshield"
+description = "Extensión DB-Shield para PostgreSQL: bloquea consultas peligrosas dentro del motor, antes de ejecutarlas."
+version = "2.0.0"
+edition = "2021"
+license = "MIT"
+
+# Proyecto aparte del workspace (necesita las cabeceras de PostgreSQL y cargo-pgrx).
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+default = ["pg16"]
+pg15 = ["pgrx/pg15"]
+pg16 = ["pgrx/pg16"]
+pg17 = ["pgrx/pg17"]
+pg18 = ["pgrx/pg18"]
+pg_test = []
+
+[dependencies]
+pgrx = "=0.20.1"
+# Sin libpg_query: la extensión usa el analizador del propio servidor.
+dbshield-core = { path = "../core", default-features = false }
+# Enlace HTTPS saliente con db-shield.lat (proceso de fondo).
+dbshield-uplink = { path = "../uplink" }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+humantime = "2"
+
+[profile.dev]
+panic = "unwind"
+
+[profile.release]
+panic = "unwind"
+opt-level = 3
+lto = "fat"
+codegen-units = 1

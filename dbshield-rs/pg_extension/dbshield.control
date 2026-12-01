@@ -1,0 +1,6 @@
+comment = 'DB-Shield 2.0: bloquea consultas SQL peligrosas dentro del motor'
+default_version = '@CARGO_VERSION@'
+module_pathname = 'dbshield'
+relocatable = false
+superuser = true
+trusted = false

@@ -10,7 +10,7 @@ import java.util.Map;
 /** Construye las alertas de seguridad que DB-Shield envía a herramientas externas. */
 public final class SecurityAlertFactory {
 
-    /** Descripción legible de las reglas del proxy (sql-proxy/policy.py). */
+    /** Descripción legible de las reglas (dbshield-core; antes sql-proxy/policy.py). */
     static final Map<String, String> PROXY_RULES = Map.ofEntries(
             Map.entry("CONSULTA_DEMASIADO_GRANDE", "Consulta demasiado grande (posible ataque de denegación)"),
             Map.entry("SQL_INVALIDO", "SQL inválido o imposible de analizar"),
@@ -21,7 +21,9 @@ public final class SecurityAlertFactory {
             Map.entry("UNION_NO_PERMITIDO", "UNION no permitido (técnica típica de inyección SQL)"),
             Map.entry("TAUTOLOGIA_OR", "Condición siempre verdadera (OR 1=1): inyección SQL"),
             Map.entry("FUNCION_PELIGROSA", "Uso de una función peligrosa del servidor"),
-            Map.entry("CAMBIO_SEGURIDAD_NO_PERMITIDO", "Intento de cambiar permisos o configuración de seguridad"));
+            Map.entry("CAMBIO_SEGURIDAD_NO_PERMITIDO", "Intento de cambiar permisos o configuración de seguridad"),
+            Map.entry("LECTURA_MASIVA", "Lectura masiva de datos: posible extracción (exfiltración)"),
+            Map.entry("CONEXION_DIRECTA", "Conexión directa a la base sin pasar por DB-Shield"));
 
     private SecurityAlertFactory() {}
 
@@ -32,11 +34,59 @@ public final class SecurityAlertFactory {
                 .detail("Base de datos", event.getDatabaseName())
                 .detail("Usuario de BD", event.getDatabaseUser())
                 .detail("Origen", event.getOrigin())
+                .detail("Usuario de la aplicación", event.getAppUser())
+                .detail("IP del cliente", event.getClientIp())
+                .detail("Ruta", event.getAppRoute())
+                .detail("Motor", event.getEngine())
                 .detail("Regla", rule)
                 .detail("Motivo", PROXY_RULES.getOrDefault(rule, "Consulta rechazada por la política de seguridad"))
                 .detail("Acción", "La consulta NO llegó a la base de datos")
                 .occurredAt(event.getTimestamp())
                 .dedupKey("PROXY_BLOCKED|" + event.getConnectionId() + "|" + event.getDatabaseUser() + "|" + rule)
+                .connectionId(event.getConnectionId())
+                .build();
+    }
+
+    /** Consulta peligrosa que se dejó pasar (modo detección) o lectura masiva ya ejecutada. */
+    public static SecurityAlert proxyDetected(ProxyHistoryEvent event, String connectionName) {
+        String rule = event.getRule() == null ? "" : event.getRule();
+        return SecurityAlert.builder("PROXY_DETECTED", Severity.WARNING, "Actividad sospechosa detectada en la base")
+                .detail("Conexión", connectionName)
+                .detail("Base de datos", event.getDatabaseName())
+                .detail("Usuario de BD", event.getDatabaseUser())
+                .detail("Origen", event.getOrigin())
+                .detail("Usuario de la aplicación", event.getAppUser())
+                .detail("IP del cliente", event.getClientIp())
+                .detail("Operación", event.getOperation())
+                .detail("Tablas", event.getTableNames())
+                .detail("Filas", event.getRowCount() == null ? null : String.valueOf(event.getRowCount()))
+                .detail("Regla", rule)
+                .detail("Motivo", PROXY_RULES.getOrDefault(rule, "Actividad fuera de la política de seguridad"))
+                .detail("Acción", "La consulta SÍ se ejecutó (modo detección o lectura ya realizada): revisa el acceso")
+                .occurredAt(event.getTimestamp())
+                .dedupKey("PROXY_DETECTED|" + event.getConnectionId() + "|" + event.getDatabaseUser() + "|" + rule)
+                .connectionId(event.getConnectionId())
+                .build();
+    }
+
+    /**
+     * Hallazgo en los logs del proveedor: algo se ejecutó en la base sin pasar por DB-Shield
+     * (consulta que el agente habría bloqueado o conexión desde un origen ajeno).
+     */
+    public static SecurityAlert providerLog(ProxyHistoryEvent event, String connectionName) {
+        String rule = event.getRule() == null ? "" : event.getRule();
+        return SecurityAlert.builder("PROVIDER_LOG", Severity.CRITICAL, "Actividad fuera de DB-Shield (logs del proveedor)")
+                .detail("Conexión", connectionName)
+                .detail("Base de datos", event.getDatabaseName())
+                .detail("Usuario de BD", event.getDatabaseUser())
+                .detail("Origen", event.getOrigin())
+                .detail("Motor", event.getEngine())
+                .detail("Regla", rule)
+                .detail("Motivo", PROXY_RULES.getOrDefault(rule, "Actividad fuera de la política de seguridad"))
+                .detail("Acción", "Ya se ejecutó en la base: alguien llega sin pasar por DB-Shield. "
+                        + "Revisa las reglas de red del proveedor y las credenciales de ese usuario")
+                .occurredAt(event.getTimestamp())
+                .dedupKey("PROVIDER_LOG|" + event.getConnectionId() + "|" + event.getDatabaseUser() + "|" + event.getOrigin() + "|" + rule)
                 .connectionId(event.getConnectionId())
                 .build();
     }

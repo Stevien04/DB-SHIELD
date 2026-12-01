@@ -20,7 +20,7 @@ class SslRegistrationTest {
         var access = mock(DatabaseAccessService.class);
         var credentials = new ConnectionCredentials("ssl-registration-test-secret");
         var adapter = new PersistentClientDatabaseAdapter(repository, credentials);
-        var connector = new SelectedDatabaseConnection();
+        var connector = new SelectedDatabaseConnection(null);
         org.springframework.test.util.ReflectionTestUtils.setField(connector, "internalHost", "");
         org.springframework.test.util.ReflectionTestUtils.setField(connector, "publicHost", "");
         var controller = new RealDatabaseController(repository, adapter, connector, credentials, access);

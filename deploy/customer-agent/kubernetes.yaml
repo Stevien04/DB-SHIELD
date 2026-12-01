@@ -1,0 +1,106 @@
+# Agente DB-Shield en la nube del cliente, para Kubernetes (EKS, AKS, GKE).
+#   kubectl create namespace dbshield
+#   kubectl -n dbshield create secret generic dbshield-agent --from-literal=DBSHIELD_AGENT_KEY=dba_...
+#   kubectl -n dbshield apply -f kubernetes.yaml   (después de ajustar DBSHIELD_CONTROL_URL)
+# Las aplicaciones se conectan a dbshield-agent.dbshield.svc:<puerto asignado>.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: dbshield-agent-events
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dbshield-agent
+  labels: { app: dbshield-agent }
+spec:
+  # Una réplica por cola de eventos; para alta disponibilidad, un segundo agente con su propia clave.
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: dbshield-agent }
+  template:
+    metadata:
+      labels: { app: dbshield-agent }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: agent
+          image: dbshield-agent:2.0.0
+          env:
+            - { name: UPSTREAM_HOST, value: "" }
+            - { name: EVENTS_DIR, value: /events }
+            - { name: DBSHIELD_CONTROL_URL, value: "https://dbshield.example.com" }
+            - name: DBSHIELD_AGENT_KEY
+              valueFrom: { secretKeyRef: { name: dbshield-agent, key: DBSHIELD_AGENT_KEY } }
+          ports:
+            - { name: route-0, containerPort: 15432 }
+            - { name: route-1, containerPort: 15433 }
+            - { name: route-2, containerPort: 15434 }
+            - { name: route-3, containerPort: 15435 }
+            - { name: metrics, containerPort: 9102 }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 100m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          livenessProbe:
+            exec: { command: [dbshield-agent, --health] }
+            periodSeconds: 15
+          volumeMounts:
+            - { name: events, mountPath: /events }
+      volumes:
+        - name: events
+          persistentVolumeClaim: { claimName: dbshield-agent-events }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dbshield-agent
+spec:
+  type: ClusterIP
+  selector: { app: dbshield-agent }
+  ports:
+    - { name: route-0, port: 15432, targetPort: 15432 }
+    - { name: route-1, port: 15433, targetPort: 15433 }
+    - { name: route-2, port: 15434, targetPort: 15434 }
+    - { name: route-3, port: 15435, targetPort: 15435 }
+---
+# Solo entra tráfico de las aplicaciones del namespace indicado; solo sale hacia la base
+# (puertos 5432/3306), DNS y HTTPS hacia DB-Shield.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dbshield-agent
+spec:
+  podSelector:
+    matchLabels: { app: dbshield-agent }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: apps }
+      ports:
+        - { port: 15432 }
+        - { port: 15433 }
+        - { port: 15434 }
+        - { port: 15435 }
+  egress:
+    - ports:
+        - { port: 5432 }
+        - { port: 3306 }
+        - { port: 443 }
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }

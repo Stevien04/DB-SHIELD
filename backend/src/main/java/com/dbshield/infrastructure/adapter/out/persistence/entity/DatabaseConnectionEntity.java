@@ -18,4 +18,8 @@ public class DatabaseConnectionEntity {
     @Column(name = "certificado_ca_pem", columnDefinition = "TEXT") private String sslCaPem;
     @Column(name = "certificado_ca_nombre") private String sslCaName;
     @Column(name = "puerto_proxy", unique = true) private Integer proxyPort;
+    /** Agente en la nube del cliente que protege esta base (nulo = agente del VPS). */
+    @Column(name = "agente_id") private Long agentId;
+    /** Puerto de la ruta en ese agente (15432-15463). */
+    @Column(name = "puerto_agente") private Integer agentPort;
 }

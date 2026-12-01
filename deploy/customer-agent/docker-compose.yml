@@ -1,0 +1,40 @@
+# Agente DB-Shield en la nube del cliente (paso 10).
+# Corre junto a la base, dentro de la red privada del cliente. No necesita puertos de
+# entrada desde internet: habla con DB-Shield solo por HTTPS saliente.
+#   1. cp .env.example .env   (y completar)
+#   2. docker compose up -d
+#   3. En DB-Shield, asignar las bases a este agente; las rutas aparecen solas.
+services:
+  dbshield-agent:
+    image: ${DBSHIELD_AGENT_IMAGE:-dbshield-agent:2.0.0}
+    restart: unless-stopped
+    environment:
+      # Vacío: no hay base "por defecto"; solo las rutas que asigna DB-Shield.
+      UPSTREAM_HOST: ""
+      EVENTS_DIR: /events
+      DBSHIELD_CONTROL_URL: ${DBSHIELD_CONTROL_URL:?Configura DBSHIELD_CONTROL_URL en .env}
+      DBSHIELD_AGENT_KEY: ${DBSHIELD_AGENT_KEY:?Configura DBSHIELD_AGENT_KEY en .env}
+      DBSHIELD_CONTROL_CA_FILE: ${DBSHIELD_CONTROL_CA_FILE:-}
+      AGENT_EGRESS_IPS: ${AGENT_EGRESS_IPS:-}
+    # Solo en la IP privada: las aplicaciones de la VPC se conectan al agente, no a la base.
+    ports:
+      - "${AGENT_BIND_IP:?Configura AGENT_BIND_IP en .env}:15432-15463:15432-15463"
+    volumes:
+      # Cola de eventos: si DB-Shield no responde, se guardan aquí hasta que vuelva.
+      - agent-events:/events
+      # - ./certs:/certs:ro     # si se usa DBSHIELD_CONTROL_CA_FILE
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "dbshield-agent", "--health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  agent-events:

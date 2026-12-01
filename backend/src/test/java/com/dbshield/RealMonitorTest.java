@@ -65,7 +65,7 @@ class RealMonitorTest {
         when(access.require("client", 5L, true)).thenReturn(entity); when(adapter.map(entity)).thenReturn(selected);
         Connection connection = mock(Connection.class); Statement statement = mock(Statement.class);
         ResultSet result = mock(ResultSet.class); ResultSetMetaData metadata = mock(ResultSetMetaData.class);
-        when(connector.open(selected)).thenReturn(connection); when(connection.createStatement()).thenReturn(statement);
+        when(connector.openIsolated(selected)).thenReturn(connection); when(connection.createStatement()).thenReturn(statement);
         when(statement.executeQuery("SELECT current_database()")).thenReturn(result);
         when(result.getMetaData()).thenReturn(metadata); when(metadata.getColumnCount()).thenReturn(1);
         when(metadata.getColumnLabel(1)).thenReturn("current_database"); when(result.next()).thenReturn(true, false);

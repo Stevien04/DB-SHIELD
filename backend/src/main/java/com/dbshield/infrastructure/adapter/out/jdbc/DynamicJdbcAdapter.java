@@ -104,11 +104,16 @@ public class DynamicJdbcAdapter implements ClientDatabasePort {
     @Override
     public List<Threat> findQuarantinedRecords(ClientDatabase db) {
         List<Threat> threats = new ArrayList<>();
-        if (db.getQuarantineTable() == null || db.getQuarantineFlagColumn() == null) return threats;
-        
-        String sql = String.format("SELECT %s FROM %s WHERE %s = TRUE", 
+        if (db.getQuarantineTable() != null && db.getQuarantineFlagColumn() != null) threats.addAll(findFlaggedRecords(db));
+        if (db.getDbType() == DbType.POSTGRES) threats.addAll(findRetainedRecords(db));
+        return threats;
+    }
+
+    /** Cuarentena por columna-bandera configurada en la conexión (modo original). */
+    private List<Threat> findFlaggedRecords(ClientDatabase db) {
+        List<Threat> threats = new ArrayList<>();
+        String sql = String.format("SELECT %s FROM %s WHERE %s = TRUE",
             identifier(db.getQuarantinePkColumn()), identifier(db.getQuarantineTable()), identifier(db.getQuarantineFlagColumn()));
-            
         try (Connection conn = connector.open(db);
              PreparedStatement ps = conn.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
@@ -119,6 +124,7 @@ public class DynamicJdbcAdapter implements ClientDatabasePort {
                     .recordPk(rs.getString(1))
                     .isQuarantined(true)
                     .threatType("Marcado en la base de origen")
+                    .source("FLAG")
                     .build());
             }
         } catch (Exception e) {
@@ -126,5 +132,104 @@ public class DynamicJdbcAdapter implements ClientDatabasePort {
             throw new IllegalStateException("No se pudo consultar la cuarentena", e);
         }
         return threats;
+    }
+
+    /**
+     * Filas retenidas por la extensión dbshield (dbshield.quarantine). Si la base no tiene la
+     * extensión, o el usuario de la conexión no tiene permiso (dbshield.grant_access), no hay nada.
+     */
+    private List<Threat> findRetainedRecords(ClientDatabase db) {
+        List<Threat> threats = new ArrayList<>();
+        String sql = "SELECT id, tabla, columna, clave, motivo, detectado, usuario_app, usuario_bd "
+            + "FROM dbshield.quarantine WHERE estado = 'EN_CUARENTENA' ORDER BY detectado DESC LIMIT 500";
+        try (Connection conn = connector.open(db)) {
+            if (!readable(conn, "dbshield.quarantine")) return threats;
+            try (PreparedStatement ps = conn.prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    threats.add(Threat.builder()
+                        .id(rs.getLong("id"))
+                        .clientDatabaseId(db.getId())
+                        .tableName(rs.getString("tabla"))
+                        .columnName(rs.getString("columna"))
+                        .recordPk("q:" + rs.getLong("id"))
+                        .originalPk(rs.getString("clave"))
+                        .threatType(rs.getString("motivo"))
+                        .detectedAt(rs.getTimestamp("detectado").toLocalDateTime())
+                        .appUser(rs.getString("usuario_app"))
+                        .databaseUser(rs.getString("usuario_bd"))
+                        .isQuarantined(true)
+                        .source("EXTENSION")
+                        .build());
+                }
+            }
+        } catch (Exception e) {
+            log.warn("No se pudo leer dbshield.quarantine en {}: {}", db.getName(), e.getMessage());
+        }
+        return threats;
+    }
+
+    @Override
+    public void restoreExtensionQuarantine(ClientDatabase db, long quarantineId) {
+        callQuarantineFunction(db, "SELECT dbshield.quarantine_restore(?)", quarantineId);
+    }
+
+    @Override
+    public void purgeExtensionQuarantine(ClientDatabase db, long quarantineId) {
+        callQuarantineFunction(db, "SELECT dbshield.quarantine_purge(?)", quarantineId);
+    }
+
+    private void callQuarantineFunction(ClientDatabase db, String sql, long id) {
+        try (Connection conn = connector.open(db); PreparedStatement ps = conn.prepareStatement(sql)) {
+            conn.setAutoCommit(false);
+            ps.setLong(1, id);
+            ps.setQueryTimeout(10);
+            ps.execute();
+            conn.commit();
+        } catch (Exception e) {
+            log.error("Error gestionando la cuarentena de la extensión", e);
+            throw new IllegalStateException("No se pudo gestionar el registro en cuarentena: " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public List<Map<String, Object>> findAuditTrail(ClientDatabase db, int limit) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        if (db.getDbType() != DbType.POSTGRES) return rows;
+        String sql = "SELECT id, momento, tabla, operacion, clave, antes::text AS antes, despues::text AS despues, "
+            + "usuario_bd, usuario_app, ip_cliente, host(ip_conexion) AS ip_conexion "
+            + "FROM dbshield.audit_log ORDER BY id DESC LIMIT ?";
+        try (Connection conn = connector.open(db)) {
+            if (!readable(conn, "dbshield.audit_log")) return rows;
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setInt(1, Math.max(1, Math.min(limit, 500)));
+                ps.setQueryTimeout(10);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        Map<String, Object> row = new java.util.LinkedHashMap<>();
+                        row.put("id", rs.getLong("id"));
+                        row.put("momento", rs.getTimestamp("momento").toInstant().toString());
+                        for (String column : List.of("tabla", "operacion", "clave", "antes", "despues",
+                                "usuario_bd", "usuario_app", "ip_cliente", "ip_conexion")) row.put(column, rs.getString(column));
+                        rows.add(row);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.warn("No se pudo leer dbshield.audit_log en {}: {}", db.getName(), e.getMessage());
+            throw new IllegalStateException("No se pudo leer la auditoría de la base", e);
+        }
+        return rows;
+    }
+
+    /** La tabla existe (extensión instalada) y el usuario de la conexión puede leerla. */
+    private static boolean readable(Connection conn, String table) throws java.sql.SQLException {
+        // CASE evalúa en orden: sin el esquema o sin USAGE, to_regclass fallaría con "permission denied".
+        try (PreparedStatement ps = conn.prepareStatement(
+                "SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'dbshield') THEN false "
+                + "WHEN NOT has_schema_privilege('dbshield', 'USAGE') THEN false "
+                + "ELSE has_table_privilege(to_regclass(?), 'SELECT') IS TRUE END")) {
+            ps.setString(1, table);
+            try (ResultSet rs = ps.executeQuery()) { return rs.next() && rs.getBoolean(1); }
+        }
     }
 }

@@ -1,0 +1,20 @@
+[package]
+name = "dbshield-core"
+description = "Núcleo de reglas de DB-Shield: inspecciona SQL antes de ejecutarlo, para cualquier motor."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["postgres", "mysql", "sqlite"]
+# PostgreSQL usa libpg_query (el mismo analizador que pglast en el proxy Python).
+postgres = ["dep:pg_query", "dep:serde_json"]
+# MySQL y MariaDB usan sqlparser con el dialecto MySQL.
+mysql = ["dep:sqlparser"]
+# SQLite (solo para el SDK) con el dialecto SQLite de sqlparser.
+sqlite = ["dep:sqlparser"]
+
+[dependencies]
+pg_query = { version = "=6.2.1", optional = true }
+serde_json = { version = "1", optional = true }
+sqlparser = { version = "=0.58.0", features = ["visitor"], optional = true }

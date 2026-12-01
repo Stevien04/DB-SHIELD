@@ -38,7 +38,7 @@ public class IntegrationApiController {
         List<Object> params=req.parameters()==null?List.of():req.parameters();
         for (Object value:params) if (value!=null && !(value instanceof String || value instanceof Number || value instanceof Boolean)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Los parámetros deben ser valores simples o null.");
         if (!capacity.tryAcquire()) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,"La API está ocupada. Reintenta más tarde.");
-        try (var connection=connector.open(adapter.map(access.require(grant.owner(),req.databaseId(),true)))) {
+        try (var connection=connector.openIsolated(adapter.map(access.require(grant.owner(),req.databaseId(),true)))) {
             connection.setReadOnly(read); connection.setAutoCommit(false);
             try (var limits=connection.createStatement()) {
                 limits.execute("SET LOCAL statement_timeout = 10000");

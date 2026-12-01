@@ -22,7 +22,7 @@ class SslConnectionTest {
         assertThrows(java.security.cert.CertificateException.class, () -> ImportedCaSslFactory.certificates(Files.readString(Path.of("/tls/server.crt"))));
         Properties props = new Properties(); props.setProperty("dbshield.ssl.ca", ca);
         assertNotNull(new ImportedCaSslFactory(props).getSupportedCipherSuites());
-        var connector = new SelectedDatabaseConnection();
+        var connector = new SelectedDatabaseConnection(null);
         ReflectionTestUtils.setField(connector, "publicHost", ""); ReflectionTestUtils.setField(connector, "internalHost", "");
         var db = ClientDatabase.builder().host("ssl-db").port(5432).dbName("ssltest").username("ssltest").encryptedPassword("test-only-password").dbType(DbType.POSTGRES).sslEnabled(true).sslCaPem(ca).build();
         try (var connection = connector.open(db); var result = connection.createStatement().executeQuery("SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()")) {
