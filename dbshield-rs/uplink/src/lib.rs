@@ -11,10 +11,72 @@
 
 use serde_json::{json, Value};
 use std::fs;
+use std::hash::{BuildHasher, Hasher};
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// Espera máxima entre reintentos cuando db-shield.lat no responde o rechaza la clave.
+pub const MAX_BACKOFF: Duration = Duration::from_secs(300);
+
+/// Espera creciente entre reintentos: 4 s, 8 s, 16 s… hasta 5 min, con ±20 % al azar para que
+/// muchas bases mal configuradas (por ejemplo con una clave revocada) no golpeen el panel a la
+/// vez. Un intento correcto la reinicia. Mientras tanto los eventos se quedan en disco.
+#[derive(Debug)]
+pub struct Backoff {
+    failures: u32,
+    next: Instant,
+}
+
+impl Default for Backoff {
+    fn default() -> Self {
+        Backoff { failures: 0, next: Instant::now() }
+    }
+}
+
+impl Backoff {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// ¿Ya se puede volver a llamar al panel?
+    pub fn ready(&self) -> bool {
+        Instant::now() >= self.next
+    }
+
+    /// Fallos seguidos desde el último intento correcto.
+    pub fn failures(&self) -> u32 {
+        self.failures
+    }
+
+    pub fn success(&mut self) {
+        self.failures = 0;
+        self.next = Instant::now();
+    }
+
+    /// Registra un fallo y devuelve cuánto hay que esperar antes del siguiente intento.
+    pub fn failure(&mut self) -> Duration {
+        self.failures = self.failures.saturating_add(1);
+        let wait = backoff_delay(self.failures, random_unit());
+        self.next = Instant::now() + wait;
+        wait
+    }
+}
+
+/// `2 s · 2^fallos` (máximo 5 min) multiplicado por un factor entre 0,8 y 1,2 que sale de `unit`
+/// (un número entre 0 y 1).
+pub fn backoff_delay(failures: u32, unit: f64) -> Duration {
+    let base = Duration::from_secs(2u64 << failures.clamp(1, 10)).min(MAX_BACKOFF);
+    base.mul_f64(0.8 + 0.4 * unit.clamp(0.0, 1.0))
+}
+
+/// Número al azar entre 0 y 1 sin dependencias: `RandomState` trae claves aleatorias.
+fn random_unit() -> f64 {
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    hasher.write_u128(Instant::now().elapsed().as_nanos());
+    (hasher.finish() >> 11) as f64 / (1u64 << 53) as f64
+}
 
 /// Eventos por lote.
 pub const BATCH: usize = 200;
@@ -199,6 +261,35 @@ mod tests {
         assert!(Uplink::new("http://x", &key, None, true).is_ok());
         assert!(Uplink::new("https://db-shield.lat", &key, None, false).is_ok());
         assert!(Uplink::new("https://db-shield.lat", "otra", None, false).is_err());
+    }
+
+    #[test]
+    fn backoff_grows_and_is_capped() {
+        // Sin azar (factor 1,0): 4, 8, 16, 32, 64, 128, 256 y luego 300 s.
+        let secs: Vec<u64> = (1..=10).map(|f| backoff_delay(f, 0.5).as_secs()).collect();
+        assert_eq!(secs, vec![4, 8, 16, 32, 64, 128, 256, 300, 300, 300]);
+        assert_eq!(backoff_delay(u32::MAX, 0.5), MAX_BACKOFF);
+        // El azar queda entre el 80 % y el 120 %.
+        assert_eq!(backoff_delay(3, 0.0), Duration::from_millis(12_800));
+        assert_eq!(backoff_delay(3, 1.0), Duration::from_millis(19_200));
+        assert_eq!(backoff_delay(9, 1.0), Duration::from_secs(360));
+    }
+
+    #[test]
+    fn backoff_resets_on_success() {
+        let mut b = Backoff::new();
+        assert!(b.ready());
+        let first = b.failure();
+        assert!(!b.ready() && b.failures() == 1);
+        assert!(first >= Duration::from_millis(3_200) && first <= Duration::from_millis(4_800));
+        b.failure();
+        assert_eq!(b.failures(), 2);
+        b.success();
+        assert!(b.ready() && b.failures() == 0);
+        for _ in 0..50 {
+            let w = b.failure();
+            assert!(w <= MAX_BACKOFF.mul_f64(1.2));
+        }
     }
 
     #[test]

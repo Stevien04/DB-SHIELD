@@ -9,6 +9,7 @@ use serde_json::json;
 use std::ffi::CStr;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::SystemTime;
@@ -80,6 +81,8 @@ fn emit(dir: &str, rule: Option<&str>, decision: &str, context: &AppContext, act
         // y la extensión (grupo común): se deja escribible por el grupo.
         let path = Path::new(dir).join("blocked.jsonl");
         let mut log = OpenOptions::new().create(true).append(true).open(&path)?;
+        // En Windows los permisos los hereda de la carpeta (ACL del servicio de PostgreSQL).
+        #[cfg(unix)]
         let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o660));
         writeln!(log, "{line}")?;
     }

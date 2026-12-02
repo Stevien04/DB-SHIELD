@@ -12,7 +12,7 @@
 //! db-shield.lat no responde, los eventos se acumulan en disco y salen al volver.
 //! Se reconfigura con `SELECT pg_reload_conf()`.
 
-use dbshield_uplink::{connection_ids, pending, Uplink};
+use dbshield_uplink::{connection_ids, pending, Backoff, Uplink};
 use pgrx::bgworkers::{BackgroundWorker, BackgroundWorkerBuilder, SignalWakeFlags};
 use pgrx::prelude::*;
 use serde_json::json;
@@ -40,6 +40,7 @@ pub extern "C-unwind" fn dbshield_uplink_main(_arg: pg_sys::Datum) {
     let mut last_heartbeat = Instant::now() - Duration::from_secs(60);
     let mut last_error: Option<String> = None;
     let mut last_ok: Option<SystemTime> = None;
+    let mut backoff = Backoff::new();
 
     while BackgroundWorker::wait_latch(Some(Duration::from_secs(2))) {
         if BackgroundWorker::sighup_received() {
@@ -58,6 +59,7 @@ pub extern "C-unwind" fn dbshield_uplink_main(_arg: pg_sys::Datum) {
                     link = Some((signature, uplink));
                     connection = None;
                     last_config = Instant::now() - Duration::from_secs(60);
+                    backoff.success(); // configuración nueva (p. ej. otra clave): se prueba ya
                 }
                 Err(error) => {
                     report(&mut last_error, Some(format!("configuración: {error}")));
@@ -65,6 +67,11 @@ pub extern "C-unwind" fn dbshield_uplink_main(_arg: pg_sys::Datum) {
                     continue;
                 }
             }
+        }
+        // Si el panel falló o rechazó la clave, se espera cada vez más (hasta ~5 min) en lugar
+        // de insistir cada 2 s; los eventos siguen en disco.
+        if !backoff.ready() {
+            continue;
         }
         let uplink = &link.as_ref().unwrap().1;
         let mut errors = Vec::new();
@@ -79,12 +86,13 @@ pub extern "C-unwind" fn dbshield_uplink_main(_arg: pg_sys::Datum) {
                 Err(e) => errors.push(format!("configuración: {e}")),
             }
         }
-        if connection.is_some() {
+        // Tras un fallo no se hacen más llamadas en esta vuelta.
+        if errors.is_empty() && connection.is_some() {
             if let Err(e) = uplink.upload_events(Path::new(&dir), connection) {
                 errors.push(format!("eventos: {e}"));
             }
         }
-        if last_heartbeat.elapsed() >= Duration::from_secs(10) {
+        if errors.is_empty() && last_heartbeat.elapsed() >= Duration::from_secs(10) {
             last_heartbeat = Instant::now();
             let body = json!({
                 "version": env!("CARGO_PKG_VERSION"),
@@ -101,6 +109,12 @@ pub extern "C-unwind" fn dbshield_uplink_main(_arg: pg_sys::Datum) {
         }
         if errors.is_empty() {
             last_ok = Some(SystemTime::now());
+            backoff.success();
+        } else {
+            let wait = backoff.failure();
+            if backoff.failures() % 10 == 0 {
+                pgrx::log!("dbshield: {} intentos sin enlace con DB-Shield; el próximo en {} s", backoff.failures(), wait.as_secs());
+            }
         }
         report(&mut last_error, (!errors.is_empty()).then(|| errors.join("; ")));
         write_status(&dir, last_ok, last_error.as_deref(), connection);

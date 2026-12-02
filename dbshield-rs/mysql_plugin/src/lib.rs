@@ -26,7 +26,7 @@
 #![allow(non_upper_case_globals)]
 
 use dbshield_core::{context_from_comment, AppContext, DecisionCache, Engine, Rule};
-use dbshield_uplink::{connection_ids, pending, Uplink, MAX_PENDING};
+use dbshield_uplink::{connection_ids, pending, Backoff, Uplink, MAX_PENDING};
 use serde_json::json;
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_uint, c_ulong, c_void, CString};
@@ -114,10 +114,42 @@ pub struct StMysqlPlugin {
 unsafe impl Sync for StMysqlAudit {}
 unsafe impl Sync for StMysqlPlugin {}
 
+/// `void my_message_sql(uint error, const char *str, myf flags)` (8.0 y 8.4): fija el error
+/// de la sesión actual.
+type MyMessageSql = unsafe extern "C" fn(error: c_uint, message: *const c_char, flags: c_int);
+
+#[cfg(not(windows))]
 extern "C" {
-    /// Función que mysqld exporta para fijar el error de la sesión actual
-    /// (`void my_message_sql(uint error, const char *str, myf flags)`, 8.0 y 8.4).
+    /// En Linux el `.so` deja el símbolo sin resolver y lo enlaza el cargador contra mysqld.
     fn my_message_sql(error: c_uint, message: *const c_char, flags: c_int);
+}
+
+#[cfg(not(windows))]
+fn message_sql() -> Option<MyMessageSql> {
+    Some(my_message_sql)
+}
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetModuleHandleW(name: *const u16) -> *mut c_void;
+    fn GetProcAddress(module: *mut c_void, name: *const c_char) -> *mut c_void;
+}
+
+/// En Windows una DLL no puede dejar símbolos sin resolver: se busca `my_message_sql` entre
+/// las exportaciones de `mysqld.exe` (el módulo principal del proceso) al cargar el plugin.
+/// Si no estuviera, se bloquea igual pero MySQL muestra su mensaje genérico de auditoría.
+#[cfg(windows)]
+fn message_sql() -> Option<MyMessageSql> {
+    static FUNCTION: OnceLock<Option<MyMessageSql>> = OnceLock::new();
+    *FUNCTION.get_or_init(|| unsafe {
+        let module = GetModuleHandleW(std::ptr::null());
+        if module.is_null() {
+            return None;
+        }
+        let address = GetProcAddress(module, c"my_message_sql".as_ptr());
+        (!address.is_null()).then(|| std::mem::transmute::<*mut c_void, MyMessageSql>(address))
+    })
 }
 
 static AUDIT: StMysqlAudit = StMysqlAudit {
@@ -189,7 +221,7 @@ impl Default for Config {
         Config {
             detect_only: false,
             exempt_users: vec!["root".into(), "mysql.session".into(), "mysql.sys".into(), "mysql.infoschema".into()],
-            events_dir: PathBuf::from("/var/lib/mysql-files/dbshield_events"),
+            events_dir: default_events_dir(),
             control_url: None,
             agent_key: None,
             control_ca_file: None,
@@ -220,7 +252,55 @@ pub fn parse_config(text: &str) -> Config {
 }
 
 fn config_path() -> PathBuf {
-    std::env::var("DBSHIELD_MYSQL_CONFIG").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from("/etc/mysql/dbshield.cnf"))
+    std::env::var("DBSHIELD_MYSQL_CONFIG").map(PathBuf::from).unwrap_or_else(|_| default_config_path())
+}
+
+#[cfg(not(windows))]
+fn default_config_path() -> PathBuf {
+    PathBuf::from("/etc/mysql/dbshield.cnf")
+}
+
+#[cfg(not(windows))]
+fn default_events_dir() -> PathBuf {
+    PathBuf::from("/var/lib/mysql-files/dbshield_events")
+}
+
+/// Carpeta de datos de la instancia: mysqld se cambia a su datadir al arrancar.
+#[cfg(windows)]
+fn windows_data_dir() -> PathBuf {
+    std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+}
+
+/// Carpeta de la instancia en Windows (donde está `my.ini`). Con el instalador oficial el datadir
+/// es `C:\ProgramData\MySQL\MySQL Server 8.x\Data`, así que la instancia es la carpeta de arriba.
+#[cfg(windows)]
+fn windows_instance_dir() -> Option<PathBuf> {
+    windows_data_dir().parent().filter(|p| p.join("my.ini").is_file()).map(Path::to_path_buf)
+}
+
+/// `dbshield.cnf` junto a `my.ini` (`C:\ProgramData\MySQL\MySQL Server 8.x\dbshield.cnf`); si la
+/// instancia no sigue esa estructura, en su carpeta de datos. Nunca la de otra instancia.
+#[cfg(windows)]
+fn default_config_path() -> PathBuf {
+    let in_data = windows_data_dir().join("dbshield.cnf");
+    match windows_instance_dir().map(|dir| dir.join("dbshield.cnf")) {
+        Some(next_to_ini) if next_to_ini.is_file() || !in_data.is_file() => next_to_ini,
+        _ => in_data,
+    }
+}
+
+/// `C:\ProgramData\MySQL\MySQL Server 8.x\Uploads\dbshield_events` (la carpeta de
+/// `secure_file_priv`, en la que el servicio de MySQL ya puede escribir). Fuera de esa
+/// estructura, junto a la carpeta de datos. El instalador siempre escribe `events_dir`.
+#[cfg(windows)]
+fn default_events_dir() -> PathBuf {
+    match windows_instance_dir() {
+        Some(dir) => dir.join("Uploads").join("dbshield_events"),
+        None => {
+            let data = windows_data_dir();
+            data.parent().map(|p| p.join("dbshield_events")).unwrap_or_else(|| data.join("dbshield_events"))
+        }
+    }
 }
 
 // ---------- Estado ----------
@@ -266,6 +346,9 @@ unsafe extern "C" fn plugin_init(_plugin: *mut c_void) -> c_int {
                 }
                 Err(error) => eprintln!("[DB-Shield] Enlace con DB-Shield sin configurar: {error}"),
             }
+        }
+        if message_sql().is_none() {
+            eprintln!("[DB-Shield] mysqld no exporta my_message_sql: los bloqueos usarán el mensaje genérico de MySQL.");
         }
         ACTIVE.store(true, Ordering::SeqCst);
         eprintln!(
@@ -375,8 +458,10 @@ unsafe fn on_query(event: &EventQuery) -> c_int {
     if state.config.detect_only {
         return 0;
     }
-    if let Ok(message) = CString::new(format!("DB-Shield: consulta bloqueada. Regla: {}", rule.code())) {
-        my_message_sql(ER_AUDIT_API_ABORT, message.as_ptr(), 0);
+    if let (Some(message_sql), Ok(message)) =
+        (message_sql(), CString::new(format!("DB-Shield: consulta bloqueada. Regla: {}", rule.code())))
+    {
+        message_sql(ER_AUDIT_API_ABORT, message.as_ptr(), 0);
     }
     1
 }
@@ -419,6 +504,8 @@ fn write_event(config: &Config, session: &Session, rule: Rule, context: &AppCont
 }
 
 /// Hilo del plugin: envía los eventos a db-shield.lat (cada 2 s) y el latido (cada 10 s).
+/// Si el panel falla o rechaza la clave, espera cada vez más entre intentos (hasta ~5 min) en
+/// lugar de insistir cada 2 s; los eventos esperan en disco y salen al volver el enlace.
 fn run_uplink(uplink: Uplink) {
     let Some(state) = STATE.get() else { return };
     let dir = state.config.events_dir.clone();
@@ -426,42 +513,61 @@ fn run_uplink(uplink: Uplink) {
     let mut last_config = Instant::now() - Duration::from_secs(120);
     let mut last_heartbeat = Instant::now() - Duration::from_secs(120);
     let mut failing: Option<String> = None;
+    let mut backoff = Backoff::new();
     while !state.stop.load(Ordering::SeqCst) {
-        let mut errors = Vec::new();
-        if connection.is_none() || last_config.elapsed() >= Duration::from_secs(60) {
-            last_config = Instant::now();
-            match uplink.config() {
-                Ok(config) => match connection_ids(&config).first() {
-                    Some(id) => connection = Some(*id),
-                    None => errors.push("esta clave no tiene una base asignada en DB-Shield".to_string()),
-                },
-                Err(e) => errors.push(format!("configuración: {e}")),
+        if backoff.ready() {
+            let mut errors = Vec::new();
+            if connection.is_none() || last_config.elapsed() >= Duration::from_secs(60) {
+                last_config = Instant::now();
+                match uplink.config() {
+                    Ok(config) => match connection_ids(&config).first() {
+                        Some(id) => connection = Some(*id),
+                        None => errors.push("esta clave no tiene una base asignada en DB-Shield".to_string()),
+                    },
+                    Err(e) => errors.push(format!("configuración: {e}")),
+                }
             }
-        }
-        if connection.is_some() {
-            if let Err(e) = uplink.upload_events(&dir, connection) {
-                errors.push(format!("eventos: {e}"));
+            // Tras un fallo no se hacen más llamadas en esta vuelta: una clave inválida cuesta
+            // una sola petición por intento.
+            if errors.is_empty() && connection.is_some() {
+                if let Err(e) = uplink.upload_events(&dir, connection) {
+                    errors.push(format!("eventos: {e}"));
+                }
             }
-        }
-        if last_heartbeat.elapsed() >= Duration::from_secs(10) {
-            last_heartbeat = Instant::now();
-            let body = json!({
-                "version": env!("CARGO_PKG_VERSION"),
-                "kind": "mysql-plugin",
-                "engine": "mysql",
-                "mode": if state.config.detect_only { "detect" } else { "block" },
-                "enabled": ACTIVE.load(Ordering::Relaxed),
-                "pendingEvents": pending(&dir).len(),
-            });
-            if let Err(e) = uplink.heartbeat(&body) {
-                errors.push(format!("latido: {e}"));
+            if errors.is_empty() && last_heartbeat.elapsed() >= Duration::from_secs(10) {
+                last_heartbeat = Instant::now();
+                let body = json!({
+                    "version": env!("CARGO_PKG_VERSION"),
+                    "kind": "mysql-plugin",
+                    "engine": "mysql",
+                    "mode": if state.config.detect_only { "detect" } else { "block" },
+                    "enabled": ACTIVE.load(Ordering::Relaxed),
+                    "pendingEvents": pending(&dir).len(),
+                });
+                if let Err(e) = uplink.heartbeat(&body) {
+                    errors.push(format!("latido: {e}"));
+                }
             }
-        }
-        let now = (!errors.is_empty()).then(|| errors.join("; "));
-        if now != failing {
+            let now = (!errors.is_empty()).then(|| errors.join("; "));
             match &now {
-                Some(e) => eprintln!("[DB-Shield] Sin enlace con DB-Shield ({e}); los eventos se guardan en disco."),
-                None => eprintln!("[DB-Shield] Enlace con DB-Shield activo."),
+                Some(e) => {
+                    let wait = backoff.failure();
+                    // Se avisa al cambiar el error y luego solo de vez en cuando (no llenar el log).
+                    if now != failing || backoff.failures() % 10 == 0 {
+                        eprintln!(
+                            "[DB-Shield] Sin enlace con DB-Shield ({e}); los eventos se guardan en disco. \
+                             Intento {} sin éxito; el próximo en {} s.",
+                            backoff.failures(),
+                            wait.as_secs()
+                        );
+                    }
+                }
+                None => {
+                    if failing.is_some() {
+                        eprintln!("[DB-Shield] Enlace con DB-Shield activo.");
+                    }
+                    backoff.success();
+                }
             }
             failing = now;
         }
@@ -486,13 +592,31 @@ mod tests {
     #[test]
     fn layout_matches_mysql_headers() {
         // Tamaños de las estructuras en x86_64 según plugin.h y plugin_audit.h (8.0 / 8.4).
+        // `unsigned long` mide 8 bytes en Linux (LP64) y 4 en Windows (LLP64). En
+        // st_mysql_plugin y mysql_event_connection el relleno lo absorbe; en
+        // st_mysql_audit (class_mask) y mysql_event_query (sql_command_id sube 4 bytes) no.
         assert_eq!(std::mem::size_of::<StMysqlPlugin>(), 112);
+        assert_eq!(std::mem::offset_of!(StMysqlPlugin, flags), 104);
         assert_eq!(std::mem::size_of::<LexCString>(), 16);
         assert_eq!(std::mem::offset_of!(EventQuery, connection_id), 8);
-        assert_eq!(std::mem::offset_of!(EventQuery, query), 24);
         assert_eq!(std::mem::offset_of!(EventConnection, user), 16);
         assert_eq!(std::mem::offset_of!(EventConnection, connection_type), 128);
+        assert_eq!(std::mem::size_of::<EventConnection>(), 136);
         assert_eq!(std::mem::offset_of!(StMysqlAudit, class_mask), 24);
+        #[cfg(not(windows))]
+        {
+            assert_eq!(std::mem::offset_of!(EventQuery, sql_command_id), 16);
+            assert_eq!(std::mem::offset_of!(EventQuery, query), 24);
+            assert_eq!(std::mem::size_of::<EventQuery>(), 48);
+            assert_eq!(std::mem::size_of::<StMysqlAudit>(), 128);
+        }
+        #[cfg(windows)]
+        {
+            assert_eq!(std::mem::offset_of!(EventQuery, sql_command_id), 12);
+            assert_eq!(std::mem::offset_of!(EventQuery, query), 16);
+            assert_eq!(std::mem::size_of::<EventQuery>(), 40);
+            assert_eq!(std::mem::size_of::<StMysqlAudit>(), 80);
+        }
     }
 
     #[test]

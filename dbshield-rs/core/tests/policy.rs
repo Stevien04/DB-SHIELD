@@ -124,8 +124,30 @@ fn mysql_legitimate_queries() {
         "SET autocommit = 1",
         "SHOW TABLES",
         "SET @dbshield_usuario_app = 'maria@empresa.com'",
+        // Literales con comillas escapadas (antes daban SQL_INVALIDO).
+        "SELECT 'O''Brien' AS apellido",
+        "SELECT 'O\\'Brien' AS apellido",
+        "SELECT 'O''Brien; calle 5 -- piso 2' AS dato",
+        "INSERT INTO clientes(nombre) VALUES ('D''Angelo'), ('l\\'Oreal')",
+        "SELECT 'a||b' AS texto, \"x||y\" AS otro",
+        // Así llega el Execute de una sentencia preparada cuyo VALOR es un ataque: es un dato
+        // (antes daba TAUTOLOGIA_OR).
+        "SELECT name FROM u WHERE name = 'x\\' OR \\'1\\'=\\'1'",
+        "SELECT name FROM u WHERE name = 'x'' OR ''1''=''1'",
     ] {
         assert_eq!(my(sql), None, "{sql}");
+    }
+}
+
+#[test]
+fn mysql_pipes_as_or_keeps_working() {
+    for sql in [
+        "SELECT * FROM t WHERE id=0 || 1=1",
+        "SELECT * FROM t WHERE nombre = 'O''Brien' || 1=1",
+        "SELECT * FROM t\r\nWHERE nombre = 'ñandú'\r\n  || 'a'='a'",
+        "SELECT * FROM t WHERE a='x||y' || 2>1",
+    ] {
+        assert_eq!(my(sql), Some("TAUTOLOGIA_OR"), "{sql}");
     }
 }
 

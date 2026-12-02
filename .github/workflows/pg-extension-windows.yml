@@ -1,0 +1,121 @@
+# Extensión DB-Shield para PostgreSQL de Windows (x64, MSVC), con pgrx.
+# Compila para PostgreSQL 15-18 (binarios oficiales de EDB), la prueba dentro de un PostgreSQL
+# real del runner (bloqueo, consulta legítima, reinicio, proceso de fondo) y publica el .dll,
+# el .control y el .sql como artefacto. No despliega nada.
+name: Extension PostgreSQL (Windows)
+
+on:
+  push:
+    branches: [ "windows-engine" ]
+    paths:
+      - "dbshield-rs/core/**"
+      - "dbshield-rs/uplink/**"
+      - "dbshield-rs/pg_extension/**"
+      - ".github/workflows/pg-extension-windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: PostgreSQL ${{ matrix.pg }} (Windows x64)
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { pg: 15, edb: "15.20-2" }
+          - { pg: 16, edb: "16.16-2" }
+          - { pg: 17, edb: "17.12-2" }
+          - { pg: 18, edb: "18.7-2" }
+    env:
+      PGROOT: C:\pg\pgsql
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: PostgreSQL ${{ matrix.edb }} (EDB)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $zip = "https://get.enterprisedb.com/postgresql/postgresql-${{ matrix.edb }}-windows-x64-binaries.zip"
+          try {
+            Invoke-WebRequest $zip -OutFile C:\pg.zip
+            Expand-Archive C:\pg.zip -DestinationPath C:\pg
+          } catch {
+            Write-Host "Sin ZIP de binarios ($($_.Exception.Message)); se extrae el instalador."
+            Invoke-WebRequest "https://get.enterprisedb.com/postgresql/postgresql-${{ matrix.edb }}-windows-x64.exe" -OutFile C:\pg-setup.exe
+            Start-Process C:\pg-setup.exe -Wait -ArgumentList '--mode','unattended','--unattendedmodeui','none','--extract-only','1','--prefix',$env:PGROOT
+          }
+          & "$env:PGROOT\bin\pg_config.exe" --version
+
+      - name: Rust y cargo-pgrx 0.20.1
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+          rustc -V
+          if (-not (Get-Command cargo-pgrx -ErrorAction SilentlyContinue)) { cargo install cargo-pgrx --version 0.20.1 --locked }
+          cargo pgrx init --pg${{ matrix.pg }} "$env:PGROOT\bin\pg_config.exe"
+
+      - name: Compilar (cargo pgrx package)
+        shell: pwsh
+        working-directory: dbshield-rs/pg_extension
+        run: |
+          cargo pgrx package --no-default-features --features pg${{ matrix.pg }} --pg-config "$env:PGROOT\bin\pg_config.exe" --out-dir "$env:RUNNER_TEMP\out"
+          $dll = Get-ChildItem "$env:RUNNER_TEMP\out" -Recurse -Filter dbshield.dll | Select-Object -First 1
+          $ext = Get-ChildItem "$env:RUNNER_TEMP\out" -Recurse -Filter dbshield.control | Select-Object -First 1
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\dist" | Out-Null
+          Copy-Item $dll.FullName "$env:RUNNER_TEMP\dist\"
+          Copy-Item "$($ext.DirectoryName)\dbshield*" "$env:RUNNER_TEMP\dist\"
+          Get-ChildItem "$env:RUNNER_TEMP\dist" | Format-Table Name, Length
+
+      - name: Probar dentro de PostgreSQL ${{ matrix.pg }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pg = $env:PGROOT; $data = "$env:RUNNER_TEMP\data"; $log = "$env:RUNNER_TEMP\pg.log"
+          Copy-Item "$env:RUNNER_TEMP\dist\dbshield.dll" "$pg\lib\"
+          Copy-Item "$env:RUNNER_TEMP\dist\dbshield*.sql", "$env:RUNNER_TEMP\dist\dbshield.control" "$pg\share\extension\"
+          & "$pg\bin\initdb.exe" -D $data -U postgres -A trust -E UTF8 --locale=C | Out-Null
+          Add-Content "$data\postgresql.conf" "`nshared_preload_libraries = 'dbshield'`nport = 5499`n"
+          & "$pg\bin\pg_ctl.exe" -D $data -l $log start -w
+          function Sql($user, $sql) {
+            $ErrorActionPreference = 'Continue'
+            $o = (& "$pg\bin\psql.exe" -h 127.0.0.1 -p 5499 -U $user -d postgres -v ON_ERROR_STOP=1 -At -c $sql 2>&1) -join "`n"
+            [pscustomobject]@{ Ok = ($LASTEXITCODE -eq 0); Out = $o }
+          }
+          $fail = 0
+          function Check($name, $cond, $detail) { if ($cond) { "PASS $name" } else { "FAIL $name :: $detail"; $script:fail++ } }
+          $r = Sql postgres "CREATE EXTENSION dbshield; CREATE ROLE app LOGIN PASSWORD 'a'; CREATE TABLE u(id int); GRANT SELECT ON u TO app;"
+          Check 'superusuario (exento) prepara la base' $r.Ok $r.Out
+          $r = Sql app "SELECT * FROM u WHERE id=1 OR 1=1"
+          Check 'ataque bloqueado (42501, TAUTOLOGIA_OR)' ((-not $r.Ok) -and $r.Out -match 'DB-Shield' -and $r.Out -match 'TAUTOLOGIA_OR') $r.Out
+          $r = Sql app "SELECT count(*) FROM u WHERE id=1"
+          Check 'consulta legitima devuelve 0' ($r.Ok -and $r.Out -eq '0') $r.Out
+          $r = Sql app "SELECT name FROM pg_catalog.pg_class WHERE relname = 'O''Brien'"
+          Check 'literal con comilla escapada pasa' $r.Ok $r.Out
+          $r = Sql postgres "SELECT setting || '=' || value FROM dbshield.status() ORDER BY 1"
+          Check 'dbshield.status()' ($r.Ok -and $r.Out -match 'mode=block') $r.Out
+          $r = Sql postgres "SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'dbshield uplink'"
+          Check 'proceso de fondo dbshield uplink vivo' ($r.Ok -and $r.Out -eq '1') $r.Out
+          & "$pg\bin\pg_ctl.exe" -D $data -l $log restart -w | Out-Null
+          $r = Sql app "SELECT * FROM u WHERE id=1 OR 1=1"
+          Check 'tras reiniciar sigue bloqueando' ((-not $r.Ok) -and $r.Out -match 'TAUTOLOGIA_OR') $r.Out
+          $r = Sql postgres "SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'dbshield uplink'"
+          Check 'proceso de fondo tras reiniciar' ($r.Ok -and $r.Out -eq '1') $r.Out
+          & "$pg\bin\pg_ctl.exe" -D $data stop -w | Out-Null
+          $bad = Select-String -Path $log -Pattern 'PANIC|FATAL|server process .* was terminated|terminated by exception' | Where-Object { $_.Line -notmatch 'the database system is (starting up|shutting down)' }
+          Check 'log sin errores graves' (-not $bad) (($bad | ForEach-Object Line) -join ' | ')
+          Copy-Item $log "$env:RUNNER_TEMP\dist\prueba-postgresql.log"
+          if ($fail) { throw "$fail pruebas fallaron" }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dbshield-pg${{ matrix.pg }}-windows-x64
+          path: ${{ runner.temp }}/dist
+          if-no-files-found: warn

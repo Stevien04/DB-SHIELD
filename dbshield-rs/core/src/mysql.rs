@@ -21,17 +21,43 @@ pub(crate) fn facts(sql: &str) -> Result<Vec<Fact>, ()> {
         return Err(());
     }
     let dialect = MySqlDialect {};
-    // En MySQL `||` es OR lógico (salvo PIPES_AS_CONCAT), pero el analizador lo lee como
-    // concatenación con otra precedencia. Se reescribe el token antes de analizar.
-    let tokens = Tokenizer::new(&dialect, sql).tokenize().map_err(|_| ())?;
-    let rewritten: String = tokens
-        .into_iter()
-        .map(|token| match token {
-            Token::StringConcat => " OR ".to_string(),
-            other => other.to_string(),
-        })
-        .collect();
+    let rewritten = pipes_as_or(&dialect, sql)?;
     collect(&Parser::parse_sql(&dialect, &rewritten).map_err(|_| ())?)
+}
+
+/// En MySQL `||` es OR lógico (salvo PIPES_AS_CONCAT), pero el analizador lo lee como
+/// concatenación con otra precedencia: se cambia cada token `||` por ` OR `.
+///
+/// El cambio se hace **sobre el texto original**, en la posición que da el tokenizador. Volver a
+/// escribir la consulta desde los tokens pierde los escapes de los literales (`'O''Brien'` y
+/// `'O\'Brien'` salían como `'O'Brien'`): una consulta legítima daba `SQL_INVALIDO` y el valor
+/// `x' OR '1'='1` de una sentencia preparada (MySQL lo entrega escapado) daba `TAUTOLOGIA_OR`.
+#[cfg(feature = "mysql")]
+fn pipes_as_or(dialect: &MySqlDialect, sql: &str) -> Result<String, ()> {
+    let tokens = Tokenizer::new(dialect, sql).tokenize_with_location().map_err(|_| ())?;
+    // Inicio (en bytes) de cada línea; el tokenizador cuenta líneas y columnas (en caracteres)
+    // desde 1 y solo trata `\n` como salto de línea.
+    let line_starts: Vec<usize> =
+        std::iter::once(0).chain(sql.match_indices('\n').map(|(i, _)| i + 1)).collect();
+    let mut out = String::with_capacity(sql.len() + 8);
+    let mut copied = 0;
+    for token in tokens.iter().filter(|t| t.token == Token::StringConcat) {
+        let (line, column) = (token.span.start.line as usize, token.span.start.column as usize);
+        let start = line
+            .checked_sub(1)
+            .and_then(|l| line_starts.get(l))
+            .and_then(|&ls| sql[ls..].char_indices().nth(column.checked_sub(1)?).map(|(i, _)| ls + i))
+            .ok_or(())?;
+        // Si la posición no apunta a `||`, no se adivina: la consulta queda como SQL_INVALIDO.
+        if start < copied || sql.get(start..start + 2) != Some("||") {
+            return Err(());
+        }
+        out.push_str(&sql[copied..start]);
+        out.push_str(" OR ");
+        copied = start + 2;
+    }
+    out.push_str(&sql[copied..]);
+    Ok(out)
 }
 
 /// SQLite: `||` sí es concatenación y no hay comentarios ejecutables. `PRAGMA`, `ATTACH`
