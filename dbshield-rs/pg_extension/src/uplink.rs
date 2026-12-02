@@ -145,11 +145,8 @@ fn write_status(dir: &str, last_ok: Option<SystemTime>, error: Option<&str>, con
     }
 }
 
+/// "PostgreSQL 16.16". Se usa `PG_VERSION` y no `PG_VERSION_STR`: en Windows esta última se
+/// arma con `_MSC_VER` en `pg_config.h` y pgrx no la genera.
 fn server_version() -> String {
-    unsafe { std::ffi::CStr::from_ptr(pg_sys::PG_VERSION_STR.as_ptr() as *const std::ffi::c_char) }
-        .to_string_lossy()
-        .split_whitespace()
-        .take(2)
-        .collect::<Vec<_>>()
-        .join(" ")
+    format!("PostgreSQL {}", pg_sys::PG_VERSION.to_string_lossy())
 }
