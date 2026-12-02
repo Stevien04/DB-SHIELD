@@ -84,7 +84,10 @@ pub extern "C-unwind" fn _PG_init() {
     GucRegistry::define_string_guc(c"dbshield.agent_key", c"Clave de esta base en DB-Shield.", c"", &AGENT_KEY, GucContext::Sighup, GucFlags::NO_SHOW_ALL | GucFlags::SUPERUSER_ONLY);
     GucRegistry::define_string_guc(c"dbshield.control_ca_file", c"CA propia de DB-Shield (opcional).", c"", &CONTROL_CA_FILE, GucContext::Sighup, GucFlags::default());
     // El proceso de fondo solo puede registrarse al cargar con shared_preload_libraries.
-    if unsafe { pg_sys::process_shared_preload_libraries_in_progress } {
+    let preload = unsafe { pg_sys::process_shared_preload_libraries_in_progress };
+    let under_postmaster = unsafe { pg_sys::IsUnderPostmaster };
+    pgrx::debug1!("dbshield: _PG_init (shared_preload_libraries en curso: {preload}, proceso hijo: {under_postmaster})");
+    if preload {
         uplink::register();
     }
     unsafe {

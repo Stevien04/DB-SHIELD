@@ -83,7 +83,7 @@ jobs:
           Copy-Item "$env:RUNNER_TEMP\dist\dbshield.dll" "$pg\lib\"
           Copy-Item "$env:RUNNER_TEMP\dist\dbshield*.sql", "$env:RUNNER_TEMP\dist\dbshield.control" "$pg\share\extension\"
           & "$pg\bin\initdb.exe" -D $data -U postgres -A trust -E UTF8 --locale=C | Out-Null
-          Add-Content "$data\postgresql.conf" "`nshared_preload_libraries = 'dbshield'`nport = 5499`n"
+          Add-Content "$data\postgresql.conf" "`nshared_preload_libraries = 'dbshield'`nport = 5499`nlog_min_messages = debug1`n"
           # pg_ctl deja a postgres heredando la salida del paso y PowerShell se queda esperando:
           # se redirige a archivos y se espera solo a pg_ctl (no a sus hijos).
           function PgCtl([string]$verb) {
@@ -131,6 +131,8 @@ jobs:
           PgCtl stop
           $bad = Select-String -Path $log -Pattern 'PANIC|FATAL|server process .* was terminated|terminated by exception' | Where-Object { $_.Line -notmatch 'the database system is (starting up|shutting down)' }
           Check 'log sin errores graves' (-not $bad) (($bad | ForEach-Object Line) -join ' | ')
+          "--- diagnostico del proceso de fondo (log):"
+          Select-String -Path $log -Pattern 'dbshield: _PG_init|background worker|dbshield uplink|registering' | Select-Object -First 25 | ForEach-Object { "  " + $_.Line }
           Copy-Item $log "$env:RUNNER_TEMP\dist\prueba-postgresql.log"
           if ($fail) { throw "$fail pruebas fallaron" }
 
