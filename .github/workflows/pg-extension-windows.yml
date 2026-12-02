@@ -21,6 +21,7 @@ jobs:
   build:
     name: PostgreSQL ${{ matrix.pg }} (Windows x64)
     runs-on: windows-2022
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -75,6 +76,7 @@ jobs:
 
       - name: Probar dentro de PostgreSQL ${{ matrix.pg }}
         shell: pwsh
+        timeout-minutes: 10
         run: |
           $ErrorActionPreference = 'Stop'
           $pg = $env:PGROOT; $data = "$env:RUNNER_TEMP\data"; $log = "$env:RUNNER_TEMP\pg.log"
@@ -82,7 +84,16 @@ jobs:
           Copy-Item "$env:RUNNER_TEMP\dist\dbshield*.sql", "$env:RUNNER_TEMP\dist\dbshield.control" "$pg\share\extension\"
           & "$pg\bin\initdb.exe" -D $data -U postgres -A trust -E UTF8 --locale=C | Out-Null
           Add-Content "$data\postgresql.conf" "`nshared_preload_libraries = 'dbshield'`nport = 5499`n"
-          & "$pg\bin\pg_ctl.exe" -D $data -l $log start -w
+          # pg_ctl deja a postgres heredando la salida del paso y PowerShell se queda esperando:
+          # se redirige a archivos y se espera solo a pg_ctl (no a sus hijos).
+          function PgCtl([string]$verb) {
+            $p = Start-Process "$pg\bin\pg_ctl.exe" -ArgumentList '-D', $data, '-l', $log, '-w', $verb -NoNewWindow -PassThru `
+                   -RedirectStandardOutput "$env:RUNNER_TEMP\ctl.out" -RedirectStandardError "$env:RUNNER_TEMP\ctl.err"
+            $p.WaitForExit()
+            if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\ctl.out", "$env:RUNNER_TEMP\ctl.err", $log -ErrorAction SilentlyContinue; throw "pg_ctl $verb fallo" }
+            "pg_ctl ${verb}: ok"
+          }
+          PgCtl start
           function Sql($user, $sql) {
             $ErrorActionPreference = 'Continue'
             $o = (& "$pg\bin\psql.exe" -h 127.0.0.1 -p 5499 -U $user -d postgres -v ON_ERROR_STOP=1 -At -c $sql 2>&1) -join "`n"
@@ -102,12 +113,12 @@ jobs:
           Check 'dbshield.status()' ($r.Ok -and $r.Out -match 'mode=block') $r.Out
           $r = Sql postgres "SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'dbshield uplink'"
           Check 'proceso de fondo dbshield uplink vivo' ($r.Ok -and $r.Out -eq '1') $r.Out
-          & "$pg\bin\pg_ctl.exe" -D $data -l $log restart -w | Out-Null
+          PgCtl restart
           $r = Sql app "SELECT * FROM u WHERE id=1 OR 1=1"
           Check 'tras reiniciar sigue bloqueando' ((-not $r.Ok) -and $r.Out -match 'TAUTOLOGIA_OR') $r.Out
           $r = Sql postgres "SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'dbshield uplink'"
           Check 'proceso de fondo tras reiniciar' ($r.Ok -and $r.Out -eq '1') $r.Out
-          & "$pg\bin\pg_ctl.exe" -D $data stop -w | Out-Null
+          PgCtl stop
           $bad = Select-String -Path $log -Pattern 'PANIC|FATAL|server process .* was terminated|terminated by exception' | Where-Object { $_.Line -notmatch 'the database system is (starting up|shutting down)' }
           Check 'log sin errores graves' (-not $bad) (($bad | ForEach-Object Line) -join ' | ')
           Copy-Item $log "$env:RUNNER_TEMP\dist\prueba-postgresql.log"
