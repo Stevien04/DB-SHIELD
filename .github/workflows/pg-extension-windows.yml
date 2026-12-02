@@ -140,6 +140,9 @@ jobs:
           Select-String -Path $log -Pattern 'dbshield: _PG_init|background worker|dbshield uplink|registering' | Select-Object -First 25 | ForEach-Object { "  " + $_.Line }
           Copy-Item $log "$env:RUNNER_TEMP\dist\prueba-postgresql.log"
           if ($fail) { throw "$fail pruebas fallaron" }
+          # El último psql (un ataque bloqueado) termina con código 1 a propósito; GitHub Actions
+          # tomaría ese código como resultado del paso.
+          exit 0
 
       - uses: actions/upload-artifact@v4
         if: always()
