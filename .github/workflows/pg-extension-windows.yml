@@ -101,15 +101,20 @@ jobs:
           }
           $fail = 0
           function Check($name, $cond, $detail) { if ($cond) { "PASS $name" } else { "FAIL $name :: $detail"; $script:fail++ } }
-          # En Windows cada proceso es un postgres.exe nuevo: el proceso de fondo tarda en aparecer.
+          # El proceso de fondo no se conecta a ninguna base, así que no sale en pg_stat_activity:
+          # se comprueba en el log (debug1) que el postmaster lo arrancó (n-ésima vez) y que no
+          # terminó con error.
+          $script:starts = 0
           function Worker {
+            $script:starts++
             for ($i = 0; $i -lt 20; $i++) {
-              $w = Sql postgres "SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'dbshield uplink'"
-              if ($w.Ok -and $w.Out -eq '1') { return $w }
+              $s = @(Select-String -Path $log -Pattern 'starting background worker process "dbshield uplink"').Count
+              if ($s -ge $script:starts) { break }
               Start-Sleep 1
             }
-            $w.Out = "$($w.Out) | procesos: " + (Sql postgres "SELECT string_agg(backend_type, ', ') FROM pg_stat_activity").Out
-            return $w
+            Start-Sleep 3
+            $died = Select-String -Path $log -Pattern 'background worker "dbshield uplink" .*exited with exit code [1-9]|background worker "dbshield uplink" .*terminated'
+            [pscustomobject]@{ Ok = ($s -ge $script:starts -and -not $died); Out = "arranques=$s caidas=$(@($died).Count)" }
           }
           $r = Sql postgres "CREATE EXTENSION dbshield; CREATE ROLE app LOGIN PASSWORD 'a'; CREATE TABLE u(id int); GRANT SELECT ON u TO app;"
           Check 'superusuario (exento) prepara la base' $r.Ok $r.Out
@@ -122,12 +127,12 @@ jobs:
           $r = Sql postgres "SELECT setting || '=' || value FROM dbshield.status() ORDER BY 1"
           Check 'dbshield.status()' ($r.Ok -and $r.Out -match 'mode=block') $r.Out
           $r = Worker
-          Check 'proceso de fondo dbshield uplink vivo' ($r.Ok -and $r.Out -eq '1') $r.Out
+          Check 'proceso de fondo dbshield uplink arranca y sigue vivo' $r.Ok $r.Out
           PgCtl restart
           $r = Sql app "SELECT * FROM u WHERE id=1 OR 1=1"
           Check 'tras reiniciar sigue bloqueando' ((-not $r.Ok) -and $r.Out -match 'TAUTOLOGIA_OR') $r.Out
           $r = Worker
-          Check 'proceso de fondo tras reiniciar' ($r.Ok -and $r.Out -eq '1') $r.Out
+          Check 'proceso de fondo tras reiniciar' $r.Ok $r.Out
           PgCtl stop
           $bad = Select-String -Path $log -Pattern 'PANIC|FATAL|server process .* was terminated|terminated by exception' | Where-Object { $_.Line -notmatch 'the database system is (starting up|shutting down)' }
           Check 'log sin errores graves' (-not $bad) (($bad | ForEach-Object Line) -join ' | ')
