@@ -51,7 +51,8 @@ jobs:
           C:\mysql84\bin\mysqld.exe --defaults-file=C:\inst84\my.ini --initialize-insecure
           C:\mysql84\bin\mysqld.exe --install MySQLPrueba --defaults-file=C:\inst84\my.ini
           Start-Service MySQLPrueba; Start-Sleep 5
-          C:\mysql84\bin\mysql.exe -uroot -h127.0.0.1 -P3399 -e "CREATE DATABASE t; CREATE TABLE t.u(id int); INSERT INTO t.u VALUES (1),(2); CREATE USER app IDENTIFIED BY 'a'; GRANT SELECT ON t.* TO app; ALTER USER root@localhost IDENTIFIED BY 'Clave-1'"
+          C:\mysql84\bin\mysql.exe -uroot "--host=127.0.0.1" -P3399 -e "CREATE DATABASE t; CREATE TABLE t.u(id int); INSERT INTO t.u VALUES (1),(2); CREATE USER app IDENTIFIED BY 'a'; GRANT SELECT ON t.* TO app; ALTER USER root@localhost IDENTIFIED BY 'Clave-1'"
+          if ($LASTEXITCODE) { throw 'preparar MySQL' }
           Invoke-WebRequest https://get.enterprisedb.com/postgresql/postgresql-18.7-2-windows-x64-binaries.zip -OutFile C:\pg.zip
           Expand-Archive C:\pg.zip C:\pg18
           Set-Content C:\pw.txt 'Clave-1' -NoNewline
@@ -69,7 +70,7 @@ jobs:
         run: |
           $p = "$env:RUNNER_TEMP\paquete"; $env:DBSHIELD_ADMIN_PASSWORD = 'Clave-1'; $script:fail = 0
           function Check($name, $cond, $detail) { if ($cond) { "PASS $name" } else { "FAIL $name :: $detail"; $script:fail++ } }
-          function My($q) { $env:MYSQL_PWD = 'a'; (C:\mysql84\bin\mysql.exe -uapp -h127.0.0.1 -P3399 -N -B t -e $q 2>&1 | ForEach-Object { "$_" }) -join ' ' }
+          function My($q) { $env:MYSQL_PWD = 'a'; (C:\mysql84\bin\mysql.exe -uapp "--host=127.0.0.1" -P3399 -N -B t -e $q 2>&1 | ForEach-Object { "$_" }) -join ' ' }
           function Pg($q) { $env:PGPASSWORD = 'a'; (C:\pg18\pgsql\bin\psql.exe -h 127.0.0.1 -p 5499 -U app -d postgres -At -c $q 2>&1 | ForEach-Object { "$_" }) -join ' ' }
           $attack = 'SELECT id FROM u WHERE id = 1 OR 1=1'; $normal = 'SELECT count(*) FROM u WHERE id = 1'
           Check 'MySQL sin DB-Shield: el ataque pasa' ((My $attack) -eq '1 2') (My $attack)
