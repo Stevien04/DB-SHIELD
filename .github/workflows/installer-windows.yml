@@ -44,7 +44,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
-          Invoke-WebRequest https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-8.4.9-winx64.zip -OutFile C:\my.zip
+          Invoke-WebRequest https://cdn.mysql.com/archives/mysql-8.4/mysql-8.4.9-winx64.zip -OutFile C:\my.zip
           Expand-Archive C:\my.zip C:\; Rename-Item C:\mysql-8.4.9-winx64 C:\mysql84
           New-Item -ItemType Directory C:\inst84\Uploads | Out-Null
           Set-Content C:\inst84\my.ini "[mysqld]`nbasedir=C:/mysql84`ndatadir=C:/inst84/Data`nsecure-file-priv=C:/inst84/Uploads`nport=3399`nmysqlx=OFF`nlog-error=C:/inst84/Data/mysqld.err"
