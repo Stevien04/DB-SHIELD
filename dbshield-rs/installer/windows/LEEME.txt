@@ -1,0 +1,16 @@
+DB-Shield para Windows (64 bits): MySQL 8.0 / 8.4 / 9.x y PostgreSQL 15 a 18
+
+1. Descomprima esta carpeta.
+2. Abra PowerShell (en Windows Server y Windows 10, como administrador) y entre en ella.
+3. Ejecute, con la clave de su base (panel: Proteccion > Instalar DB-Shield en mi motor):
+
+     powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -AgentKey dba_SU_CLAVE
+
+El instalador elige solo:
+  - Windows 11: pone el agente de DB-Shield delante de su base. Necesita Docker Desktop. Al
+    terminar le dice el puerto nuevo que debe usar su aplicacion.
+  - Windows Server y Windows 10: instala DB-Shield dentro de MySQL o PostgreSQL, sin Docker.
+    PostgreSQL se reinicia una vez.
+
+Su aplicacion debe usar un usuario normal: root y los superusuarios no se revisan.
+Si Windows o el antivirus bloquean algo, no desactive la proteccion: escribanos.

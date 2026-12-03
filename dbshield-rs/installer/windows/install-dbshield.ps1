@@ -332,8 +332,10 @@ function Uninstall-Instance($Instance) {
 
 # ---------------------------------------------------------------- inicio
 
+# Un [string] sin valor es '' y no $null: hay que mirar si el parámetro se dio de verdad.
+$passwordGiven = $PSBoundParameters.ContainsKey('AdminPassword')
 if ($ParamsFile) {
-    $p = Get-Content -LiteralPath $ParamsFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    $p =Get-Content -LiteralPath $ParamsFile -Raw -Encoding UTF8 | ConvertFrom-Json
     Remove-Item -LiteralPath $ParamsFile -Force -ErrorAction SilentlyContinue
     foreach ($name in 'Action', 'AgentKey', 'ControlUrl', 'Mode', 'ExemptUsers', 'AdminUser', 'AdminPassword', 'LogFile') {
         if ($p.PSObject.Properties[$name] -and $null -ne $p.$name) { Set-Variable -Name $name -Value ([string]$p.$name) }
@@ -342,6 +344,7 @@ if ($ParamsFile) {
     if ($p.PSObject.Properties['SkipVerify'] -and $p.SkipVerify) { $SkipVerify = [switch]$true }
     if ($p.PSObject.Properties['Purge'] -and $p.Purge) { $Purge = [switch]$true }
     if ($p.PSObject.Properties['NoPrompt'] -and $p.NoPrompt) { $NoPrompt = [switch]$true }
+    if ($p.PSObject.Properties['AdminPassword'] -and $null -ne $p.AdminPassword) { $passwordGiven = $true }
 }
 if (-not $DllPath) { $DllPath = Join-Path $PSScriptRoot 'dbshield.dll' }
 $script:Dll = $DllPath
@@ -360,18 +363,37 @@ if ($Action -eq 'List') {
     exit 0
 }
 
+# Smart App Control bloquea los .dll sin firma, a veces recién al reiniciar: MySQL arrancaría SIN
+# protección y sin avisar. Mientras dbshield.dll no tenga una firma válida, no se instala ahí.
+if ($Action -eq 'Install' -and (Test-Path -LiteralPath $script:Dll) -and (Get-AuthenticodeSignature -LiteralPath $script:Dll).Status -ne 'Valid') {
+    $sac = 0
+    try { $sac = [int](Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' -ErrorAction Stop).VerifiedAndReputablePolicyState } catch { $sac = 0 }
+    if ($sac -eq 1) {
+        Write-Log 'Este Windows tiene Smart App Control activo y dbshield.dll aun no lleva firma digital.' 'ERROR'
+        Write-Log 'Windows podria bloquearlo al reiniciar y dejar la base sin proteccion: no se instala nada.' 'ERROR'
+        Write-Log 'En este equipo use el agente de DB-Shield. No hace falta desactivar Smart App Control.' 'WARN'
+        exit 4
+    }
+    if ($sac -eq 2) { Write-Log 'Smart App Control esta en evaluacion: si Windows lo activa, podria bloquear el plugin. Revise la proteccion tras reiniciar.' 'WARN' }
+}
 if (-not (Test-Admin)) { Write-Log 'Ejecute este script como administrador.' 'ERROR'; exit 3 }
 if ($Action -eq 'Install') {
     if (-not (Test-Path -LiteralPath $script:Dll)) { Write-Log "No se encuentra $($script:Dll)" 'ERROR'; exit 3 }
     if ($AgentKey -and $AgentKey.Trim() -notmatch '^dba_\S{43}$') { Write-Log 'La clave del panel no tiene el formato dba_... (47 caracteres).' 'ERROR'; exit 3 }
     if ($ControlUrl -notmatch '^https://') { Write-Log 'La URL del panel debe empezar por https://' 'ERROR'; exit 3 }
 }
-if ($null -eq $AdminPassword -or ($AdminPassword -eq '' -and $env:DBSHIELD_ADMIN_PASSWORD)) {
+if (-not $passwordGiven -or ($AdminPassword -eq '' -and $env:DBSHIELD_ADMIN_PASSWORD)) {
     if ($env:DBSHIELD_ADMIN_PASSWORD) { $AdminPassword = $env:DBSHIELD_ADMIN_PASSWORD }
     elseif (-not $NoPrompt -and [Environment]::UserInteractive -and $Host.Name -eq 'ConsoleHost') {
         $secure = Read-Host "Contrasena de '$AdminUser' en MySQL (vacia si no tiene)" -AsSecureString
         $AdminPassword = [Runtime.InteropServices.Marshal]::PtrToStringUni([Runtime.InteropServices.Marshal]::SecureStringToGlobalAllocUnicode($secure))
     } else { $AdminPassword = '' }
+}
+# El administrador que instala tiene que quedar exento: si no, el plugin le bloquearía el
+# CREATE USER de la verificación y el UNINSTALL PLUGIN.
+if ($Action -eq 'Install' -and @($ExemptUsers -split ',' | ForEach-Object { $_.Trim() }) -notcontains $AdminUser) {
+    $ExemptUsers = "$ExemptUsers, $AdminUser"
+    Write-Log "'$AdminUser' se agrega a los usuarios exentos (administra el plugin)."
 }
 $script:AdminUserName = $AdminUser
 $script:AdminPass = [string]$AdminPassword

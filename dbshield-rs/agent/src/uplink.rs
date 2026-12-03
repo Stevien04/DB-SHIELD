@@ -20,15 +20,19 @@ pub fn run(uplink: Uplink, shared: Arc<Shared>) {
     let mut last_config = Instant::now() - Duration::from_secs(60);
     let mut last_heartbeat = Instant::now() - Duration::from_secs(60);
     let mut failing = false;
+    // Base local detrás del agente (sin ruta del panel): sus eventos no traen conexión y el
+    // panel los rechazaría. Si la clave es de una sola base, se marcan con ella.
+    let mut connection: Option<i64> = None;
     loop {
         let mut errors = Vec::new();
         if last_config.elapsed() >= Duration::from_secs(10) {
             last_config = Instant::now();
-            if let Err(e) = sync_routes(&uplink, &dir) {
-                errors.push(format!("rutas: {e}"));
+            match sync_routes(&uplink, &dir) {
+                Ok(only) => connection = only,
+                Err(e) => errors.push(format!("rutas: {e}")),
             }
         }
-        match uplink.upload_events(&dir, None) {
+        match uplink.upload_events(&dir, connection) {
             Ok(result) if result.rejected > 0 => {
                 eprintln!("DB-Shield: el backend rechazó {} eventos (conexión no asignada a este agente).", result.rejected)
             }
@@ -62,14 +66,37 @@ pub fn run(uplink: Uplink, shared: Arc<Shared>) {
 }
 
 /// Escribe `routes.json` con lo que asignó el backend; `routes::reconcile` hace el resto.
-fn sync_routes(uplink: &Uplink, dir: &Path) -> Result<(), String> {
+/// Devuelve la conexión de la clave cuando es una sola.
+fn sync_routes(uplink: &Uplink, dir: &Path) -> Result<Option<i64>, String> {
     let config = uplink.config()?;
+    let only = only_connection(&config);
     let routes = config.get("routes").filter(|r| r.is_array()).ok_or("respuesta sin rutas")?;
     let bytes = serde_json::to_vec(routes).map_err(|e| e.to_string())?;
     let file = dir.join("routes.json");
     if fs::read(&file).ok().as_deref() == Some(bytes.as_slice()) {
-        return Ok(());
+        return Ok(only);
     }
     let temp = dir.join("routes.tmp");
-    fs::write(&temp, bytes).and_then(|_| fs::rename(&temp, &file)).map_err(|e| e.to_string())
+    fs::write(&temp, bytes).and_then(|_| fs::rename(&temp, &file)).map_err(|e| e.to_string())?;
+    Ok(only)
+}
+
+/// Con varias bases no se adivina a cuál pertenece un evento.
+fn only_connection(config: &serde_json::Value) -> Option<i64> {
+    match dbshield_uplink::connection_ids(config).as_slice() {
+        [id] => Some(*id),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn marks_events_only_when_the_key_has_one_database() {
+        assert_eq!(only_connection(&json!({"connections": [{"id": 7}], "routes": []})), Some(7));
+        assert_eq!(only_connection(&json!({"connections": [{"id": 7}, {"id": 8}], "routes": []})), None);
+        assert_eq!(only_connection(&json!({"connections": [], "routes": []})), None);
+    }
 }

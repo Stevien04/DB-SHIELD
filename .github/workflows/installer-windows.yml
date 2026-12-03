@@ -1,0 +1,101 @@
+# Prueba los instaladores de Windows como un cliente, en Windows Server (sin Docker): MySQL y
+# PostgreSQL con contraseña, instalar, atacar, reiniciar el servicio, atacar otra vez y desinstalar.
+name: Instaladores (Windows Server)
+
+on:
+  push:
+    branches: [ "windows-engine" ]
+    paths:
+      - "dbshield-rs/installer/windows/**"
+      - ".github/workflows/installer-windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  install:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    env:
+      # Run de "Extension PostgreSQL (Windows)" del que salen los .dll ya probados.
+      PG_RUN: "46909451820"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Armar el paquete
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Push-Location dbshield-rs; cargo build --release -p dbshield-mysql; if ($LASTEXITCODE) { throw 'cargo build' }; Pop-Location
+          $p = "$env:RUNNER_TEMP\paquete"; New-Item -ItemType Directory $p | Out-Null
+          Copy-Item dbshield-rs\installer\windows\*.ps1, dbshield-rs\installer\windows\LEEME.txt $p
+          Remove-Item "$p\instalar-mysql.ps1", "$p\preparar-descargas.ps1", "$p\demo-mysql.ps1"
+          Copy-Item dbshield-rs\target\release\dbshield_mysql.dll "$p\dbshield.dll"
+          foreach ($v in 15..18) {
+            gh run download $env:PG_RUN -n "dbshield-pg$v-windows-x64" -D "$p\postgresql\$v"; if ($LASTEXITCODE) { throw "pg$v" }
+            Remove-Item "$p\postgresql\$v\*.log" -ErrorAction SilentlyContinue
+          }
+          Get-ChildItem $p -Recurse -File | ForEach-Object { $_.FullName.Substring($p.Length + 1) }
+
+      - name: MySQL 8.4 y PostgreSQL 18 como servicios, con contraseña
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-8.4.9-winx64.zip -OutFile C:\my.zip
+          Expand-Archive C:\my.zip C:\; Rename-Item C:\mysql-8.4.9-winx64 C:\mysql84
+          New-Item -ItemType Directory C:\inst84\Uploads | Out-Null
+          Set-Content C:\inst84\my.ini "[mysqld]`nbasedir=C:/mysql84`ndatadir=C:/inst84/Data`nsecure-file-priv=C:/inst84/Uploads`nport=3399`nmysqlx=OFF`nlog-error=C:/inst84/Data/mysqld.err"
+          C:\mysql84\bin\mysqld.exe --defaults-file=C:\inst84\my.ini --initialize-insecure
+          C:\mysql84\bin\mysqld.exe --install MySQLPrueba --defaults-file=C:\inst84\my.ini
+          Start-Service MySQLPrueba; Start-Sleep 5
+          C:\mysql84\bin\mysql.exe -uroot -h127.0.0.1 -P3399 -e "CREATE DATABASE t; CREATE TABLE t.u(id int); INSERT INTO t.u VALUES (1),(2); CREATE USER app IDENTIFIED BY 'a'; GRANT SELECT ON t.* TO app; ALTER USER root@localhost IDENTIFIED BY 'Clave-1'"
+          Invoke-WebRequest https://get.enterprisedb.com/postgresql/postgresql-18.7-2-windows-x64-binaries.zip -OutFile C:\pg.zip
+          Expand-Archive C:\pg.zip C:\pg18
+          Set-Content C:\pw.txt 'Clave-1' -NoNewline
+          C:\pg18\pgsql\bin\initdb.exe -D C:\pg18\data -U postgres -A scram-sha-256 --pwfile=C:\pw.txt -E UTF8 --locale=C | Out-Null
+          Add-Content C:\pg18\data\postgresql.conf "port = 5499"
+          icacls C:\pg18 /grant "*S-1-5-20:(OI)(CI)F" /T /Q | Out-Null
+          C:\pg18\pgsql\bin\pg_ctl.exe register -N pg-prueba-18 -U "NT AUTHORITY\NetworkService" -D C:\pg18\data -w
+          Start-Service pg-prueba-18; Start-Sleep 5
+          $env:PGPASSWORD = 'Clave-1'
+          C:\pg18\pgsql\bin\psql.exe -h 127.0.0.1 -p 5499 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE app LOGIN PASSWORD 'a'" -c "CREATE TABLE u(id int)" -c "INSERT INTO u VALUES (1),(2)" -c "GRANT SELECT ON u TO app"
+          if ($LASTEXITCODE) { throw 'preparar PostgreSQL' }
+
+      - name: Instalar, atacar, reiniciar y desinstalar
+        shell: pwsh
+        run: |
+          $p = "$env:RUNNER_TEMP\paquete"; $env:DBSHIELD_ADMIN_PASSWORD = 'Clave-1'; $script:fail = 0
+          function Check($name, $cond, $detail) { if ($cond) { "PASS $name" } else { "FAIL $name :: $detail"; $script:fail++ } }
+          function My($q) { $env:MYSQL_PWD = 'a'; (C:\mysql84\bin\mysql.exe -uapp -h127.0.0.1 -P3399 -N -B t -e $q 2>&1 | ForEach-Object { "$_" }) -join ' ' }
+          function Pg($q) { $env:PGPASSWORD = 'a'; (C:\pg18\pgsql\bin\psql.exe -h 127.0.0.1 -p 5499 -U app -d postgres -At -c $q 2>&1 | ForEach-Object { "$_" }) -join ' ' }
+          $attack = 'SELECT id FROM u WHERE id = 1 OR 1=1'; $normal = 'SELECT count(*) FROM u WHERE id = 1'
+          Check 'MySQL sin DB-Shield: el ataque pasa' ((My $attack) -eq '1 2') (My $attack)
+          Check 'PostgreSQL sin DB-Shield: el ataque pasa' ((Pg $attack) -eq '1 2') (Pg $attack)
+          foreach ($e in 'mysql', 'postgres') {
+            "`n=== instalar.ps1 -Engine $e"
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$p\instalar.ps1" -Engine $e
+            Check "instalador de $e" ($LASTEXITCODE -eq 0) "codigo $LASTEXITCODE"
+          }
+          foreach ($round in 'recien instalado', 'tras reiniciar el servicio') {
+            if ($round -like 'tras*') { Restart-Service MySQLPrueba, pg-prueba-18 -Force; Start-Sleep 8 }
+            Check "MySQL $round`: ataque bloqueado" ((My $attack) -match 'TAUTOLOGIA_OR') (My $attack)
+            Check "MySQL $round`: normal pasa" ((My $normal) -eq '1') (My $normal)
+            Check "PostgreSQL $round`: ataque bloqueado" ((Pg $attack) -match 'TAUTOLOGIA_OR') (Pg $attack)
+            Check "PostgreSQL $round`: normal pasa" ((Pg $normal) -eq '1') (Pg $normal)
+          }
+          "`n=== reinstalar encima (actualizar) y desinstalar"
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$p\instalar.ps1" -Engine postgres; Check 'actualizar PostgreSQL' ($LASTEXITCODE -eq 0) "codigo $LASTEXITCODE"
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$p\install-dbshield.ps1" -Action Uninstall -Service MySQLPrueba; Check 'desinstalar MySQL' ($LASTEXITCODE -eq 0) "codigo $LASTEXITCODE"
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$p\install-postgres.ps1" -Action Uninstall -Service pg-prueba-18; Check 'desinstalar PostgreSQL' ($LASTEXITCODE -eq 0) "codigo $LASTEXITCODE"
+          Check 'MySQL queda como antes' ((My $attack) -eq '1 2') (My $attack)
+          Check 'PostgreSQL queda como antes' ((Pg $attack) -eq '1 2') (Pg $attack)
+          if ($script:fail) { throw "$($script:fail) pruebas fallaron" }
+          exit 0
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dbshield-windows-x86_64
+          path: ${{ runner.temp }}/paquete

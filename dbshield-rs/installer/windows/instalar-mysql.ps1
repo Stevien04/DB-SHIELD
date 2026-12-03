@@ -3,8 +3,10 @@
 #   irm https://db-shield.lat/instalar-mysql.ps1 | iex
 #
 # En PowerShell como administrador (si no lo es, se vuelve a abrir como administrador).
-# Descarga dbshield.dll e install-dbshield.ps1, comprueba su SHA-256 y los ejecuta. No necesita
-# firma de codigo: Smart App Control no bloquea ni este script ni el plugin dentro de MySQL.
+# Descarga dbshield.dll e install-dbshield.ps1, comprueba su SHA-256 y los ejecuta.
+# NO PUBLICAR hasta firmar dbshield.dll: con Smart App Control, Windows puede dejar de cargarlo al
+# reiniciar (error 4551) y MySQL arranca SIN proteccion. Microsoft Defender ademas marca como
+# troyano los procesos lanzados con "irm ... | iex".
 #
 # Este archivo es una plantilla: preparar-descargas.ps1 rellena la version y las huellas.
 # Solo ASCII: Invoke-RestMethod de PowerShell 5.1 puede leer mal los acentos.
